@@ -150,13 +150,16 @@ type יכול להיות:
 תוצאת פעולת העדכון.
 ---------------------------------------------------------
 */
-async function expireOffer(type, waitingId) {
+async function expireOffer(type, waitingId, currentDateTime) {
   if (type === "book") {
     return waitingListMaintenanceQueries.expireBookOffer(waitingId);
   }
 
   if (type === "seat") {
-    return waitingListMaintenanceQueries.expireSeatOffer(waitingId);
+    return waitingListMaintenanceQueries.expireSeatOffer(
+      waitingId,
+      currentDateTime,
+    );
   }
 
   throw new Error("Invalid waiting-list type.");

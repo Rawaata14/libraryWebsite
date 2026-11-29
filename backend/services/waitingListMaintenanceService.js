@@ -179,7 +179,7 @@ processExpiredSeatOffers
 מספר הצעות המקומות שעברו בהצלחה למצב expired.
 ---------------------------------------------------------
 */
-async function processExpiredSeatOffers(expiredSeats) {
+async function processExpiredSeatOffers(expiredSeats, currentDateTime) {
   let expiredCount = 0;
 
   for (const entry of expiredSeats) {
@@ -187,8 +187,8 @@ async function processExpiredSeatOffers(expiredSeats) {
       const result = await waitingListQueries.expireOffer(
         "seat",
         entry.queueSeatId,
+        currentDateTime,
       );
-
       if (result.affectedRows !== 1) {
         continue;
       }
@@ -241,6 +241,12 @@ waitingListScheduler.
 async function processExpiredOffers() {
   const now = getLibraryDateTime();
 
+  // סיום המתנות למועדים שכבר התחילו.
+  const expiredStartedEntries =
+    await waitingListMaintenanceQueries.expireStartedSeatEntries(
+      now.sqlDateTime,
+    );
+
   const expiredOffers = await waitingListQueries.getExpiredOffers(
     now.sqlDateTime,
   );
@@ -255,12 +261,16 @@ async function processExpiredOffers() {
 
   const expiredBooksCount = await processExpiredBookOffers(expiredBookOffers);
 
-  const expiredSeatsCount = await processExpiredSeatOffers(expiredSeatOffers);
+  const expiredSeatsCount = await processExpiredSeatOffers(
+    expiredSeatOffers,
+    now.sqlDateTime,
+  );
 
   return {
     success: true,
     expiredBooks: expiredBooksCount,
     expiredSeats: expiredSeatsCount,
+    expiredStartedSeatEntries: expiredStartedEntries.affectedRows,
   };
 }
 

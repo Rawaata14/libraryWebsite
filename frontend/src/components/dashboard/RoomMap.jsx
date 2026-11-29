@@ -44,6 +44,11 @@ export default function RoomMap({
   const { isLibrarian } = useContext(AuthContext);
   const location = useLocation();
 
+  const isManagementMapPage =
+    location.pathname === "/map" || location.pathname === "/admin/map";
+
+  const canManageMap = isLibrarian && isManagementMapPage;
+
   const [items, setItems] = useState([]);
   const mapRequestId = useRef(0);
   const [isConnectionError, setIsConnectionError] = useState(false);
@@ -173,20 +178,17 @@ export default function RoomMap({
 
     fetchSeats();
 
-    const intervalId = setInterval(() => {
-      fetchSeats();
-    }, 10000);
+    // רענון אוטומטי רק מחוץ למצב עריכת המפה.
+    const intervalId = canManageMap ? null : setInterval(fetchSeats, 10000);
 
     return () => {
-      clearInterval(intervalId);
+      if (intervalId !== null) {
+        clearInterval(intervalId);
+      }
+
       mapRequestId.current += 1;
     };
-  }, [fetchSeats, onMapLoaded]);
-
-  const isManagementMapPage =
-    location.pathname === "/map" || location.pathname === "/admin/map";
-
-  const canManageMap = isLibrarian && isManagementMapPage;
+  }, [fetchSeats, onMapLoaded, canManageMap]);
 
   return (
     <>

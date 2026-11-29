@@ -80,17 +80,60 @@ async function getSeatForUpdate(seatId, connection) {
     throw new Error("A transaction connection is required to lock a seat.");
   }
 
-  const sql = `
-    SELECT seatId, type, status
-    FROM seat
-    WHERE seatId = ?
-    LIMIT 1
-    FOR UPDATE
-  `;
+  const initialSeats = await doQuery(
+    "SELECT tableId FROM seat WHERE seatId = ?",
+    [seatId],
+    connection,
+  );
 
-  const seats = await doQuery(sql, [seatId], connection);
+  if (initialSeats.length === 0) {
+    return null;
+  }
 
-  return seats[0] || null;
+  const tableId = initialSeats[0].tableId;
+  let isTableBlocked = false;
+
+  // נעילת שולחן האב לפני נעילת הכיסא.
+  if (tableId != null) {
+    const tables = await doQuery(
+      `SELECT seatId, type, status
+       FROM seat
+       WHERE seatId = ?
+       FOR UPDATE`,
+      [tableId],
+      connection,
+    );
+
+    isTableBlocked =
+      tables.length !== 1 ||
+      !["table-4", "table-8"].includes(tables[0].type) ||
+      String(tables[0].status).toLowerCase() === "blocked";
+  }
+
+  const seats = await doQuery(
+    `SELECT seatId, tableId, type, status
+     FROM seat
+     WHERE seatId = ?
+     LIMIT 1
+     FOR UPDATE`,
+    [seatId],
+    connection,
+  );
+
+  const seat = seats[0];
+
+  if (!seat) {
+    return null;
+  }
+
+  if (String(seat.tableId) !== String(tableId)) {
+    throw new Error("Seat assignment has changed. Please try again.");
+  }
+
+  return {
+    ...seat,
+    status: isTableBlocked ? "blocked" : seat.status,
+  };
 }
 
 // בודקת אם קיימת הזמנה לא מבוטלת החופפת למקום ולמועד המבוקשים, עם אפשרות לסינון לפי משתמש ולנעילת הרשומה במסגרת טרנזקציה.
@@ -716,6 +759,57 @@ async function offerSeatEntry(
     connection,
   );
 }
+
+// מחזירה הצעות פעילות להמתנה תוך שמירה על סדר התור.
+async function requeueActiveSeatOffers(seatId, currentDateTime, connection) {
+  if (!connection) {
+    throw new Error("A transaction connection is required.");
+  }
+
+  const offers = await doQuery(
+    `
+      SELECT
+        queueSeatId,
+        userId,
+        seatId,
+        DATE_FORMAT(requestedDate, '%Y-%m-%d') AS requestedDate,
+        TIME_FORMAT(requestedStartTime, '%H:%i:%s') AS requestedStartTime,
+        TIME_FORMAT(requestedEndTime, '%H:%i:%s') AS requestedEndTime
+      FROM waiting_list_seat
+      WHERE seatId = ?
+        AND status = 'offered'
+        AND offerExpiresAt > ?
+        AND TIMESTAMP(requestedDate, requestedStartTime) > ?
+      ORDER BY createdAt, queueSeatId
+      FOR UPDATE
+    `,
+    [seatId, currentDateTime, currentDateTime],
+    connection,
+  );
+
+  if (offers.length === 0) {
+    return [];
+  }
+
+  const placeholders = offers.map(() => "?").join(", ");
+
+  await doQuery(
+    `
+      UPDATE waiting_list_seat
+      SET
+        status = 'waiting',
+        offeredAt = NULL,
+        offerExpiresAt = NULL
+      WHERE queueSeatId IN (${placeholders})
+        AND status = 'offered'
+    `,
+    offers.map((offer) => offer.queueSeatId),
+    connection,
+  );
+
+  return offers;
+}
+
 /*
 ---------------------------------------------------------
 getSeatOffer
@@ -890,6 +984,7 @@ module.exports = {
   cancelSeatEntry,
   getFirstWaitingForSeat,
   offerSeatEntry,
+  requeueActiveSeatOffers,
   getSeatOffer,
   hasActiveSeatOffer,
   cancelSeatEntryByLibrarian,

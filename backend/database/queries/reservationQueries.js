@@ -35,6 +35,7 @@ const {
   notifySeatOffer,
 } = require("../../services/seatWaitingListService");
 const { completeSeatOffer } = require("./waitingListMaintenanceQueries");
+const { getSeatForUpdate } = require("./seatWaitingListQueries");
 
 /*
 ---------------------------------------------------------
@@ -134,17 +135,67 @@ async function reserveSeat(reservationDetails) {
         throw error;
       }
 
-      // 3. נעילת הכיסא המבוקש
+      // איתור שולחן האב לפני נעילת הכיסא.
+      const [initialSeats] = await connection.query(
+        `SELECT tableId
+   FROM seat
+   WHERE seatId = ?`,
+        [seatId],
+      );
+
+      if (initialSeats.length === 0) {
+        const error = new Error("Seat not found");
+        error.conflict = true;
+        throw error;
+      }
+
+      const tableId = initialSeats[0].tableId;
+
+      // נעילת שולחן האב ובדיקת חסימתו.
+      if (tableId != null) {
+        const [tables] = await connection.query(
+          `SELECT seatId, type, status
+          FROM seat
+          WHERE seatId = ?
+          FOR UPDATE`,
+          [tableId],
+        );
+
+        if (
+          tables.length !== 1 ||
+          !["table-4", "table-8"].includes(tables[0].type)
+        ) {
+          const error = new Error("Invalid parent table");
+          error.conflict = true;
+          throw error;
+        }
+
+        if (String(tables[0].status).toLowerCase() === "blocked") {
+          const error = new Error("This table is blocked");
+          error.conflict = true;
+          throw error;
+        }
+      }
+
+      // נעילת הכיסא המבוקש.
       const [seats] = await connection.query(
-        `SELECT seatId,type, status
-       FROM seat
-       WHERE seatId = ?
-       FOR UPDATE`,
+        `SELECT seatId, tableId, type, status
+        FROM seat
+        WHERE seatId = ?
+        FOR UPDATE`,
         [seatId],
       );
 
       if (seats.length === 0) {
         const error = new Error("Seat not found");
+        error.conflict = true;
+        throw error;
+      }
+
+      if (String(seats[0].tableId) !== String(tableId)) {
+        const error = new Error(
+          "Seat assignment has changed. Please try again.",
+        );
         error.conflict = true;
         throw error;
       }
@@ -659,6 +710,695 @@ async function reserveGroupSeats(reservationDetails) {
   }
 }
 
+// שולפת הזמנות שלא הסתיימו עבור כיסא או שולחן המיועד לחסימה.
+async function getAffectedSeatReservations(seatId, connection = null) {
+  const sql = `
+    SELECT
+      sr.reservationId,
+      sr.userId,
+      sr.seatId,
+      s.tableId,
+      s.type AS seatType,
+      s.location,
+      DATE_FORMAT(sr.reservationDate, '%Y-%m-%d') AS reservationDate,
+      TIME_FORMAT(sr.startTime, '%H:%i:%s') AS startTime,
+      TIME_FORMAT(sr.endTime, '%H:%i:%s') AS endTime,
+      sr.status
+    FROM seat_reservation sr
+    JOIN seat s ON sr.seatId = s.seatId
+    WHERE (sr.seatId = ? OR s.tableId = ?)
+      AND LOWER(sr.status) NOT IN ('cancelled', 'canceled')
+      AND TIMESTAMP(sr.reservationDate, sr.endTime) > ?
+    ORDER BY sr.reservationDate, sr.startTime, sr.reservationId
+    ${connection ? "FOR UPDATE" : ""}
+  `;
+
+  return await doQuery(
+    sql,
+    [seatId, seatId, getLibraryDateTime().sqlDateTime],
+    connection,
+  );
+}
+
+// שולפת את כל הכיסאות השייכים לאותה הזמנה לפי המשתמש, השולחן והמועד.
+async function getRelatedSeatReservations(reservation, connection = null) {
+  const {
+    reservationId,
+    userId,
+    tableId,
+    reservationDate,
+    startTime,
+    endTime,
+  } = reservation;
+
+  const sql = `
+    SELECT
+      sr.reservationId,
+      sr.userId,
+      sr.seatId,
+      s.tableId,
+      s.location,
+      s.type AS seatType,
+      sr.status
+    FROM seat_reservation sr
+    JOIN seat s ON sr.seatId = s.seatId
+    WHERE sr.userId = ?
+      AND sr.reservationDate = ?
+      AND sr.startTime = ?
+      AND sr.endTime = ?
+      AND LOWER(sr.status) NOT IN ('cancelled', 'canceled')
+      AND (
+        sr.reservationId = ?
+        OR s.tableId = ?
+      )
+    ORDER BY sr.seatId
+    ${connection ? "FOR UPDATE" : ""}
+  `;
+
+  return await doQuery(
+    sql,
+    [userId, reservationDate, startTime, endTime, reservationId, tableId],
+    connection,
+  );
+}
+
+// שולפת כיסאות פנויים באותו שולחן ובמועד ההזמנה.
+async function getAvailableAlternativeSeats(reservation, connection = null) {
+  const { seatId, tableId, reservationDate, startTime, endTime } = reservation;
+
+  if (tableId == null) {
+    return [];
+  }
+
+  const sql = `
+    SELECT s.seatId, s.tableId, s.location, s.x, s.y
+    FROM seat s
+    JOIN seat t ON s.tableId = t.seatId
+    WHERE s.tableId = ?
+      AND s.seatId <> ?
+      AND s.type = 'seat'
+      AND s.status = 'available'
+      AND t.status = 'available'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM seat_reservation sr
+        WHERE sr.seatId = s.seatId
+          AND sr.reservationDate = ?
+          AND LOWER(sr.status) NOT IN ('cancelled', 'canceled')
+          AND sr.startTime < ?
+          AND sr.endTime > ?
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM waiting_list_seat wl
+        WHERE wl.seatId = s.seatId
+          AND wl.requestedDate = ?
+          AND wl.requestedStartTime < ?
+          AND wl.requestedEndTime > ?
+          AND wl.status = 'offered'
+          AND wl.offerExpiresAt > ?
+      )
+    ORDER BY s.seatId
+  `;
+
+  return await doQuery(
+    sql,
+    [
+      tableId,
+      seatId,
+      reservationDate,
+      endTime,
+      startTime,
+      reservationDate,
+      endTime,
+      startTime,
+      getLibraryDateTime().sqlDateTime,
+    ],
+    connection,
+  );
+}
+
+// שולפת שולחנות חלופיים מאותו סוג, תוך העדפת האזור המקורי.
+async function getAlternativeTables(reservation, groupSize, connection = null) {
+  const { tableId } = reservation;
+
+  if (tableId == null) {
+    return [];
+  }
+
+  const sql = `
+    SELECT
+      t.seatId AS tableId,
+      t.type AS tableType,
+      t.location
+    FROM seat t
+    JOIN seat originalTable ON originalTable.seatId = ?
+    WHERE t.seatId <> originalTable.seatId
+      AND t.type = originalTable.type
+      AND t.type IN ('table-4', 'table-8')
+      AND t.status = 'available'
+    ORDER BY
+      CASE
+        WHEN t.location = originalTable.location THEN 0
+        ELSE 1
+      END,
+      t.seatId
+  `;
+
+  const tables = await doQuery(sql, [tableId], connection);
+
+  for (const table of tables) {
+    const availableSeats = await getAvailableAlternativeSeats(
+      {
+        ...reservation,
+        tableId: table.tableId,
+      },
+      connection,
+    );
+
+    table.availableSeats = availableSeats;
+    table.availableSeatCount = availableSeats.length;
+  }
+
+  return tables.filter((table) => table.availableSeatCount >= groupSize);
+}
+
+// מחפשת מקום אישי חלופי מאותו סוג, תוך העדפת האזור המקורי.
+async function getAlternativeIndividualSeats(
+  reservation,
+  connection = null,
+  excludedTableId = null,
+) {
+  const { seatId, seatType, location, reservationDate, startTime, endTime } =
+    reservation;
+
+  const sql = `
+    SELECT
+      s.seatId,
+      s.tableId,
+      s.type AS seatType,
+      s.location,
+      s.x,
+      s.y
+    FROM seat s
+    LEFT JOIN seat t ON s.tableId = t.seatId
+    WHERE s.seatId <> ?
+      AND (? IS NULL OR s.tableId IS NULL OR s.tableId <> ?)
+      AND s.type = ?
+      AND s.type IN ('seat', 'single-seat', 'computer-seat')
+      AND s.status = 'available'
+      AND (s.tableId IS NULL OR t.status = 'available')
+      AND NOT EXISTS (
+        SELECT 1
+        FROM seat_reservation sr
+        WHERE sr.seatId = s.seatId
+          AND sr.reservationDate = ?
+          AND LOWER(sr.status) NOT IN ('cancelled', 'canceled')
+          AND sr.startTime < ?
+          AND sr.endTime > ?
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM waiting_list_seat wl
+        WHERE wl.seatId = s.seatId
+          AND wl.requestedDate = ?
+          AND wl.requestedStartTime < ?
+          AND wl.requestedEndTime > ?
+          AND wl.status = 'offered'
+          AND wl.offerExpiresAt > ?
+      )
+    ORDER BY
+      CASE WHEN s.location = ? THEN 0 ELSE 1 END,
+      s.seatId
+  `;
+
+  return await doQuery(
+    sql,
+    [
+      seatId,
+      excludedTableId,
+      excludedTableId,
+      seatType,
+      reservationDate,
+      endTime,
+      startTime,
+      reservationDate,
+      endTime,
+      startTime,
+      getLibraryDateTime().sqlDateTime,
+      location,
+    ],
+    connection,
+  );
+}
+
+// בודקת ונועלת מקום חלופי לפני העברת הזמנה.
+async function validateAlternativeSeat(
+  reservation,
+  alternativeSeatId,
+  connection,
+  expectedTableId = null,
+) {
+  if (!connection) {
+    throw new Error("A transaction connection is required.");
+  }
+
+  const seat = await getSeatForUpdate(alternativeSeatId, connection);
+
+  if (
+    !seat ||
+    String(seat.status).toLowerCase() !== "available" ||
+    seat.type !== reservation.seatType ||
+    Number(alternativeSeatId) === Number(reservation.seatId)
+  ) {
+    return false;
+  }
+
+  if (
+    expectedTableId != null &&
+    Number(seat.tableId) !== Number(expectedTableId)
+  ) {
+    return false;
+  }
+
+  const overlaps = await doQuery(
+    `SELECT reservationId
+     FROM seat_reservation
+     WHERE seatId = ?
+       AND reservationDate = ?
+       AND LOWER(status) NOT IN ('cancelled', 'canceled')
+       AND startTime < ?
+       AND endTime > ?
+     LIMIT 1
+     FOR UPDATE`,
+    [
+      alternativeSeatId,
+      reservation.reservationDate,
+      reservation.endTime,
+      reservation.startTime,
+    ],
+    connection,
+  );
+
+  if (overlaps.length > 0) {
+    return false;
+  }
+
+  const activeOffers = await doQuery(
+    `SELECT queueSeatId
+     FROM waiting_list_seat
+     WHERE seatId = ?
+       AND requestedDate = ?
+       AND requestedStartTime < ?
+       AND requestedEndTime > ?
+       AND status = 'offered'
+       AND offerExpiresAt > ?
+     LIMIT 1
+     FOR UPDATE`,
+    [
+      alternativeSeatId,
+      reservation.reservationDate,
+      reservation.endTime,
+      reservation.startTime,
+      getLibraryDateTime().sqlDateTime,
+    ],
+    connection,
+  );
+
+  return activeOffers.length === 0;
+}
+
+// מעבירה הזמנה למקום חלופי תוך שמירה על פרטי ההזמנה.
+async function moveReservationToSeat(
+  reservation,
+  alternativeSeatId,
+  connection,
+  expectedTableId = null,
+) {
+  if (!connection) {
+    throw new Error("A transaction connection is required.");
+  }
+
+  const isAvailable = await validateAlternativeSeat(
+    reservation,
+    alternativeSeatId,
+    connection,
+    expectedTableId,
+  );
+
+  if (!isAvailable) {
+    throw new Error("The alternative seat is no longer available.");
+  }
+
+  const result = await doQuery(
+    `UPDATE seat_reservation
+     SET seatId = ?
+     WHERE reservationId = ?
+       AND userId = ?
+       AND seatId = ?
+       AND reservationDate = ?
+       AND startTime = ?
+       AND endTime = ?
+       AND LOWER(status) NOT IN ('cancelled', 'canceled')
+       AND TIMESTAMP(reservationDate, endTime) > ?`,
+    [
+      alternativeSeatId,
+      reservation.reservationId,
+      reservation.userId,
+      reservation.seatId,
+      reservation.reservationDate,
+      reservation.startTime,
+      reservation.endTime,
+      getLibraryDateTime().sqlDateTime,
+    ],
+    connection,
+  );
+
+  if (result.affectedRows !== 1) {
+    throw new Error("Failed to move reservation.");
+  }
+
+  return {
+    reservationId: reservation.reservationId,
+    userId: reservation.userId,
+    previousSeatId: reservation.seatId,
+    newSeatId: alternativeSeatId,
+    reservationDate: reservation.reservationDate,
+    startTime: reservation.startTime,
+    endTime: reservation.endTime,
+  };
+}
+
+// מעבירה את כל חברי הקבוצה לשולחן חלופי באותה טרנזקציה.
+async function moveGroupReservationToTable(
+  reservation,
+  relatedReservations,
+  alternativeTable,
+  connection,
+) {
+  if (!connection) {
+    throw new Error("A transaction connection is required.");
+  }
+
+  const groupSize = relatedReservations.length;
+
+  if (
+    groupSize < 2 ||
+    !alternativeTable ||
+    Number(alternativeTable.tableId) === Number(reservation.tableId) ||
+    alternativeTable.availableSeats.length < groupSize
+  ) {
+    throw new Error("Invalid alternative table.");
+  }
+
+  const tables = await doQuery(
+    `SELECT seatId, type, status
+     FROM seat
+     WHERE seatId IN (?, ?)
+     ORDER BY seatId
+     FOR UPDATE`,
+    [reservation.tableId, alternativeTable.tableId],
+    connection,
+  );
+
+  const originalTable = tables.find(
+    (table) => Number(table.seatId) === Number(reservation.tableId),
+  );
+
+  const targetTable = tables.find(
+    (table) => Number(table.seatId) === Number(alternativeTable.tableId),
+  );
+
+  if (
+    !originalTable ||
+    !targetTable ||
+    !["table-4", "table-8"].includes(targetTable.type) ||
+    originalTable.type !== targetTable.type ||
+    String(targetTable.status).toLowerCase() !== "available"
+  ) {
+    throw new Error("The alternative table is no longer available.");
+  }
+
+  const targetSeats = [...alternativeTable.availableSeats]
+    .sort((a, b) => Number(a.seatId) - Number(b.seatId))
+    .slice(0, groupSize);
+
+  if (
+    new Set(targetSeats.map((seat) => Number(seat.seatId))).size !== groupSize
+  ) {
+    throw new Error("Duplicate alternative seats.");
+  }
+
+  const orderedReservations = [...relatedReservations].sort(
+    (a, b) => Number(a.seatId) - Number(b.seatId),
+  );
+
+  const movedReservations = [];
+
+  for (let i = 0; i < groupSize; i++) {
+    const currentReservation = {
+      ...reservation,
+      ...orderedReservations[i],
+    };
+
+    const moved = await moveReservationToSeat(
+      currentReservation,
+      targetSeats[i].seatId,
+      connection,
+      alternativeTable.tableId,
+    );
+
+    movedReservations.push(moved);
+  }
+
+  return movedReservations;
+}
+
+// בוחרת ומבצעת העברה בהתאם לסוג ההזמנה והמקומות הזמינים.
+async function relocateAffectedReservation(
+  reservation,
+  blockedSeatId,
+  connection,
+) {
+  if (!connection) {
+    throw new Error("A transaction connection is required.");
+  }
+
+  const relatedReservations = await getRelatedSeatReservations(
+    reservation,
+    connection,
+  );
+
+  if (relatedReservations.length === 0) {
+    throw new Error("Reservation details have changed.");
+  }
+
+  const isGroupReservation = relatedReservations.length > 1;
+
+  const isTableBlocking =
+    reservation.tableId != null &&
+    Number(reservation.tableId) === Number(blockedSeatId);
+
+  // העדפת כיסא חלופי באותו שולחן.
+  if (!isTableBlocking) {
+    const alternativeSeats = await getAvailableAlternativeSeats(
+      reservation,
+      connection,
+    );
+
+    for (const seat of alternativeSeats) {
+      const isAvailable = await validateAlternativeSeat(
+        reservation,
+        seat.seatId,
+        connection,
+        reservation.tableId,
+      );
+
+      if (isAvailable) {
+        const moved = await moveReservationToSeat(
+          reservation,
+          seat.seatId,
+          connection,
+          reservation.tableId,
+        );
+
+        return {
+          action: "moved",
+          movedReservations: [moved],
+        };
+      }
+
+      throw new Error("Seat availability has changed. Please try again.");
+    }
+  }
+
+  // העברת קבוצה בשלמותה לשולחן חלופי.
+  if (isGroupReservation) {
+    const alternativeTables = await getAlternativeTables(
+      reservation,
+      relatedReservations.length,
+      connection,
+    );
+
+    if (alternativeTables.length > 0) {
+      const movedReservations = await moveGroupReservationToTable(
+        reservation,
+        relatedReservations,
+        alternativeTables[0],
+        connection,
+      );
+
+      return {
+        action: "moved",
+        movedReservations,
+      };
+    }
+  } else {
+    // העברת הזמנה אישית למקום אחר מאותו סוג.
+    const alternativeSeats = await getAlternativeIndividualSeats(
+      reservation,
+      connection,
+      isTableBlocking ? blockedSeatId : null,
+    );
+
+    for (const seat of alternativeSeats) {
+      const isAvailable = await validateAlternativeSeat(
+        reservation,
+        seat.seatId,
+        connection,
+        seat.tableId,
+      );
+
+      if (isAvailable) {
+        const moved = await moveReservationToSeat(
+          reservation,
+          seat.seatId,
+          connection,
+          seat.tableId,
+        );
+
+        return {
+          action: "moved",
+          movedReservations: [moved],
+        };
+      }
+
+      throw new Error("Seat availability has changed. Please try again.");
+    }
+  }
+
+  const cancelledReservations = await cancelAffectedReservations(
+    reservation,
+    relatedReservations,
+    connection,
+  );
+
+  return {
+    action: "cancelled",
+    cancelledReservations,
+  };
+}
+
+// מבטלת הזמנות מושפעות מחסימה כאשר אין חלופה מתאימה.
+async function cancelAffectedReservations(
+  reservation,
+  relatedReservations,
+  connection,
+) {
+  if (!connection) {
+    throw new Error("A transaction connection is required.");
+  }
+
+  if (!relatedReservations.length) {
+    throw new Error("No reservations found for cancellation.");
+  }
+
+  const cancelledReservations = [];
+
+  const orderedReservations = [...relatedReservations].sort(
+    (a, b) => Number(a.reservationId) - Number(b.reservationId),
+  );
+
+  for (const related of orderedReservations) {
+    const result = await doQuery(
+      `UPDATE seat_reservation
+       SET status = 'cancelled'
+       WHERE reservationId = ?
+         AND userId = ?
+         AND seatId = ?
+         AND reservationDate = ?
+         AND startTime = ?
+         AND endTime = ?
+         AND LOWER(status) NOT IN ('cancelled', 'canceled')
+         AND TIMESTAMP(reservationDate, endTime) > ?`,
+      [
+        related.reservationId,
+        related.userId,
+        related.seatId,
+        reservation.reservationDate,
+        reservation.startTime,
+        reservation.endTime,
+        getLibraryDateTime().sqlDateTime,
+      ],
+      connection,
+    );
+
+    if (result.affectedRows !== 1) {
+      throw new Error("Failed to cancel affected reservation.");
+    }
+
+    cancelledReservations.push({
+      reservationId: related.reservationId,
+      userId: related.userId,
+      seatId: related.seatId,
+      reservationDate: reservation.reservationDate,
+      startTime: reservation.startTime,
+      endTime: reservation.endTime,
+      cancellationReason:
+        "The reserved seat was blocked due to maintenance or a technical issue, and no suitable alternative was available.",
+    });
+  }
+
+  return cancelledReservations;
+}
+
+// יוצרת הצעות לממתינים עבור מקומות שהתפנו בעקבות חסימה.
+async function offerReleasedSeatsAfterBlocking(
+  movedReservations,
+  cancelledReservations,
+  connection,
+) {
+  if (!connection) {
+    throw new Error("A transaction connection is required.");
+  }
+
+  const releasedSeats = [
+    ...movedReservations.map((reservation) => ({
+      ...reservation,
+      seatId: reservation.previousSeatId,
+    })),
+    ...cancelledReservations,
+  ];
+
+  const offers = [];
+
+  for (const reservation of releasedSeats) {
+    const offer = await createSeatOfferInTransaction(
+      connection,
+      reservation.seatId,
+      reservation.reservationDate,
+      reservation.startTime,
+      reservation.endTime,
+    );
+
+    if (offer) {
+      offers.push(offer);
+    }
+  }
+
+  return offers;
+}
+
 /*
 ---------------------------------------------------------
 getAllReservations
@@ -805,14 +1545,8 @@ async function cancelReservation(reservationId, userId) {
 
       const seatId = initialReservations[0].seatId;
 
-      // 3. נעילת הכיסא לפני ביטול ההזמנה
-      await connection.query(
-        `SELECT seatId
-           FROM seat
-           WHERE seatId = ?
-           FOR UPDATE`,
-        [seatId],
-      );
+      // נעילת שולחן האב והכיסא לפני הביטול.
+      await getSeatForUpdate(seatId, connection);
 
       // 4. שליפה ונעילה של ההזמנה
       const [reservations] = await connection.query(
@@ -1026,14 +1760,8 @@ async function cancelReservationByLibrarian(
         [userId],
       );
 
-      // 3. נעילת הכיסא
-      await connection.query(
-        `SELECT seatId
-           FROM seat
-           WHERE seatId = ?
-           FOR UPDATE`,
-        [seatId],
-      );
+      // נעילת שולחן האב והכיסא לפני הביטול.
+      await getSeatForUpdate(seatId, connection);
 
       // 4. שליפה ונעילה של ההזמנה
       const [reservations] = await connection.query(
@@ -1067,6 +1795,14 @@ async function cancelReservationByLibrarian(
       }
 
       const reservation = reservations[0];
+
+      // אימות שפרטי ההזמנה לא השתנו לפני נעילתה.
+      if (
+        Number(reservation.seatId) !== Number(seatId) ||
+        Number(reservation.userId) !== Number(userId)
+      ) {
+        throw new Error("Reservation details have changed. Please try again.");
+      }
 
       // 5. בדיקה שההזמנה לא בוטלה בעבר
       if (
@@ -1400,6 +2136,13 @@ async function getRecentTodayReservations() {
 module.exports = {
   reserveSeat,
   reserveGroupSeats,
+  getAffectedSeatReservations,
+  getRelatedSeatReservations,
+  getAvailableAlternativeSeats,
+  getAlternativeTables,
+  getAlternativeIndividualSeats,
+  relocateAffectedReservation,
+  offerReleasedSeatsAfterBlocking,
   getAllReservations,
   getReservationsByUser,
   getReservationById,

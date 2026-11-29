@@ -40,11 +40,22 @@ updateSeatStatus
 מעדכן את הסטטוס של כיסא מסוים (למשל blocked או available) בשרת.
 ---------------------------------------------------------
 */
-export const updateSeatStatus = async (seatItem) => {
-  return axios.put(buildApiUrl(`/seats/status/${seatItem.seatId}`), seatItem, {
-    headers: {
-      "Content-Type": "application/json",
+export const updateSeatStatus = async (seatId, status) => {
+  return axios.put(
+    buildApiUrl(`/seats/status/${seatId}`),
+    { status },
+    {
+      headers: {
+        "Content-Type": "application/json",
+      },
+      withCredentials: true,
     },
+  );
+};
+
+// שולפת את ההזמנות שיושפעו מחסימת המקום.
+export const getAffectedReservations = async (seatId) => {
+  return axios.get(buildApiUrl(`/seats/affected-reservations/${seatId}`), {
     withCredentials: true,
   });
 };

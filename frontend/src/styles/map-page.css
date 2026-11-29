@@ -79,14 +79,14 @@
 }
 
 /* Hover */
-.mapDatePicker .MuiOutlinedInput-root:hover
-.MuiOutlinedInput-notchedOutline {
+.mapDatePicker .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline {
   border-color: #7a4c3a;
 }
 
 /* Focus */
-.mapDatePicker .MuiOutlinedInput-root.Mui-focused
-.MuiOutlinedInput-notchedOutline {
+.mapDatePicker
+  .MuiOutlinedInput-root.Mui-focused
+  .MuiOutlinedInput-notchedOutline {
   border-color: #7a4c3a;
   border-width: 2px;
 }
@@ -109,8 +109,9 @@
 }
 
 /* Error state */
-.mapDatePicker .MuiOutlinedInput-root.Mui-error
-.MuiOutlinedInput-notchedOutline {
+.mapDatePicker
+  .MuiOutlinedInput-root.Mui-error
+  .MuiOutlinedInput-notchedOutline {
   border-color: #a33d32;
 }
 
@@ -810,5 +811,153 @@ seatWaitingListExplanation
 
   .seatReservationDetail {
     padding: 10px 0;
+  }
+}
+
+/* Seat Blocking Dialog */
+
+.seatBlockingDialog .MuiDialog-paper {
+  background: #fffaf6;
+  color: #3d2019;
+  border: 2px solid #8d6550;
+  border-radius: 18px;
+  font-family: inherit;
+}
+
+.seatBlockingDialog .MuiDialogTitle-root {
+  color: #3d2019;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.seatBlockingDialog .MuiButton-root {
+  font-family: inherit;
+  text-transform: none;
+  font-weight: 600;
+}
+
+.seatBlockingDialog .MuiDialogActions-root {
+  padding: 16px 24px;
+  gap: 8px;
+}
+
+.blockingSeatDetails {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  margin-bottom: 16px;
+  background: #efe0d7;
+  border-radius: 10px;
+}
+
+.blockingSeatDetails span {
+  color: #7a4c3a;
+  text-transform: capitalize;
+}
+
+.blockingStatistics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.blockingStatistics > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 8px;
+  background: #ffffff;
+  border: 1px solid #dfc9bc;
+  border-radius: 10px;
+  text-align: center;
+}
+
+.blockingStatistics strong {
+  font-size: 28px;
+  font-weight: 600;
+}
+
+.blockingStatistics span {
+  font-size: 13px;
+  color: #6c5148;
+}
+
+.blockingStatistics > div:nth-child(2) strong {
+  color: #38733b;
+}
+
+.blockingStatistics > div:nth-child(3) strong {
+  color: #a33d32;
+}
+
+.blockingReservationsList {
+  display: grid;
+  gap: 12px;
+}
+
+.blockingReservationCard {
+  padding: 14px;
+  background: #ffffff;
+  border: 1px solid #dfc9bc;
+  border-radius: 12px;
+}
+
+.blockingReservationHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.blockingReservationHeader span {
+  font-size: 13px;
+  color: #7a4c3a;
+}
+
+.blockingReservationCard p {
+  margin: 6px 0;
+  font-size: 14px;
+}
+
+.blockingReservationCard .MuiAlert-root {
+  margin-top: 12px;
+}
+
+.blockingInformation {
+  margin-top: 16px;
+}
+
+.blockingResultDetails {
+  display: grid;
+  margin-top: 16px;
+}
+
+.blockingResultDetails > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid #dfc9bc;
+}
+
+.blockingLoadingContent {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+@media (max-width: 480px) {
+  .blockingStatistics {
+    grid-template-columns: 1fr;
+  }
+
+  .blockingSeatDetails {
+    flex-wrap: wrap;
   }
 }

@@ -305,7 +305,10 @@ async function createSeatOfferInTransaction(
 
   const libraryNow = getLibraryDateTime();
 
-  if (`${normalizedDate}T${normalizedStartTime}` <= libraryNow.dateTimeKey) {
+  if (
+    `${normalizedDate}T${normalizedStartTime.slice(0, 5)}` <=
+    libraryNow.dateTimeKey
+  ) {
     return null;
   }
 
@@ -348,7 +351,10 @@ async function createSeatOfferInTransaction(
 
   const offeredNow = getLibraryDateTime();
 
-  if (`${normalizedDate}T${normalizedStartTime}` <= offeredNow.dateTimeKey) {
+  if (
+    `${normalizedDate}T${normalizedStartTime.slice(0, 5)}` <=
+    offeredNow.dateTimeKey
+  ) {
     return null;
   }
 
@@ -559,6 +565,64 @@ async function notifySeatOffer(offer) {
 
     offerExpiresAt: expiresAt,
   };
+}
+
+// שולחת התראה למשתמש שהוחזר לתור בעקבות חסימת מקום.
+async function notifyRequeuedSeatOffer(entry) {
+  const {
+    userId,
+    seatId,
+    requestedDate,
+    requestedStartTime,
+    requestedEndTime,
+  } = entry;
+
+  const startTime = requestedStartTime.slice(0, 5);
+  const endTime = requestedEndTime.slice(0, 5);
+
+  const message =
+    `Your offer for seat ${seatId} on ${requestedDate}, ` +
+    `${startTime}–${endTime}, was withdrawn because the seat was blocked. ` +
+    `You were returned to the waiting list with your original queue priority and requested time.`;
+
+  const notificationResult = await notificationQueries.addNotification(
+    userId,
+    message,
+    "seat_waiting_list_requeued",
+  );
+
+  if (!notificationResult.success) {
+    console.error("Failed to create seat requeue notification.");
+  }
+
+  const users = await doQuery(
+    "SELECT fullName, email FROM user WHERE userId = ?",
+    [userId],
+  );
+
+  if (!users.length || !users[0].email) {
+    return;
+  }
+
+  const { fullName, email } = users[0];
+
+  const textMessage = `Hello ${fullName},\n\n${message}\n\nLibrary Team`;
+
+  const htmlMessage = `
+    <div style="font-family: Arial, sans-serif; line-height: 1.7; color: #3f2925;">
+      <h2 style="color: #743b32;">Waiting list update</h2>
+      <p>Hello ${escapeHtml(fullName)},</p>
+      <p>${escapeHtml(message)}</p>
+      <p>Library Team</p>
+    </div>
+  `;
+
+  await sendOptionalEmail(
+    email,
+    "Library seat waiting list update",
+    htmlMessage,
+    textMessage,
+  );
 }
 
 /*
@@ -776,6 +840,7 @@ module.exports = {
   offerNextSeat,
   createSeatOfferInTransaction,
   notifySeatOffer,
+  notifyRequeuedSeatOffer,
   validateSeatOfferAccess,
   cancelSeatWaitingEntry,
   cancelSeatEntryByLibrarianService,

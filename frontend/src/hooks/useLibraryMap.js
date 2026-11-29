@@ -24,6 +24,7 @@ import {
   deleteMapItem,
   updateSeatStatus,
   saveLibraryMap,
+  getAffectedReservations,
 } from "../services/mapService";
 
 import { getAvailablePositionInZone, mapZones } from "../utils/mapUtils";
@@ -49,6 +50,10 @@ export default function useLibraryMap({
 
   // שמירת עותק גיבוי של המצב המקורי לצורך ביטול שינויים
   const [initialItems, setInitialItems] = useState([]);
+  const [blockingPreview, setBlockingPreview] = useState(null);
+  const [blockingLoading, setBlockingLoading] = useState(false);
+  const [blockingError, setBlockingError] = useState("");
+  const [blockingResult, setBlockingResult] = useState(null);
 
   // בכל פעם שהפריטים נטענים מחדש מהשרת, נעעדכן גם את הגיבוי המקורי
   useEffect(() => {
@@ -118,6 +123,7 @@ export default function useLibraryMap({
       y: availablePosition.y,
       rotation: 0,
       status: "available",
+      ownStatus: "available",
       reservable: ["seat-to-add", "single-seat", "computer-seat"].includes(
         newItemType,
       ),
@@ -179,44 +185,128 @@ export default function useLibraryMap({
     }
   };
 
-  /*
-  ---------------------------------------------------------
-  toggleBlockItem
-  ---------------------------------------------------------
-  */
+  // מעדכנת את סטטוס המקום לאחר אישור השרת.
+  const applySeatStatus = async (seatId, newStatus) => {
+    const response = await updateSeatStatus(seatId, newStatus);
+
+    if (response.status !== 200 || response.data.success !== true) {
+      throw new Error("Failed to update seat status.");
+    }
+
+    const updateItems = (previousItems) =>
+      previousItems.map((item) =>
+        item.seatId === seatId
+          ? {
+              ...item,
+              status: newStatus,
+              ownStatus: newStatus,
+            }
+          : item,
+      );
+
+    setItems(updateItems);
+    setInitialItems(updateItems);
+
+    return response.data;
+  };
+
+  // מציגה את ההזמנות המושפעות לפני אישור החסימה.
   const toggleBlockItem = async () => {
-    if (!selectedSeatId) {
+    if (!selectedSeatId || blockingLoading || blockingPreview) {
       return;
     }
 
-    // מוצאים את הכיסא הנוכחי כדי לדעת מה הסטטוס ההפוך שלו
+    if (String(selectedSeatId).startsWith("temp-")) {
+      window.alert("Please save the seat before changing its status.");
+      return;
+    }
+
     const currentItem = items.find((item) => item.seatId === selectedSeatId);
+
     if (!currentItem) return;
 
-    const newStatus =
-      currentItem.status === "blocked" ? "available" : "blocked";
+    document.activeElement?.blur();
+    setBlockingLoading(true);
+    setBlockingError("");
+    setBlockingResult(null);
 
     try {
-      // יוצרים אובייקט מעודכן ששולח את הסטטוס החדש יחד עם כל שאר שדות הכיסא הקיימים
-      const updatedItem = { ...currentItem, status: newStatus };
+      if ((currentItem.ownStatus ?? currentItem.status) === "blocked") {
+        await applySeatStatus(currentItem.seatId, "available");
 
-      // שולחים את כל האובייקט המלא לשרת
-      const response = await updateSeatStatus(updatedItem);
+        setBlockingResult({
+          status: "available",
+        });
 
-      if (response.data.success || response.status === 200) {
-        // עדכון ה-State המקומי בדפדפן רק אחרי שהשרת אישר
-        setItems((previousItems) =>
-          previousItems.map((item) =>
-            item.seatId === selectedSeatId
-              ? { ...item, status: newStatus }
-              : item,
-          ),
-        );
+        return;
       }
+
+      const response = await getAffectedReservations(currentItem.seatId);
+
+      if (response.data.success !== true) {
+        throw new Error("Failed to fetch affected reservations.");
+      }
+
+      setBlockingPreview({
+        seatId: currentItem.seatId,
+        type: currentItem.type,
+        location: currentItem.location,
+        reservations: response.data.reservations ?? [],
+      });
     } catch (error) {
-      console.error("Error updating seat status in DB:", error);
-      alert("Failed to update seat status.");
+      setBlockingError(
+        error.response?.data?.message ||
+          "Failed to check or update seat status.",
+      );
+    } finally {
+      setBlockingLoading(false);
     }
+  };
+
+  // מבצעת חסימה רק לאחר אישור הספרנית.
+  const confirmBlocking = async () => {
+    if (!blockingPreview || blockingLoading) return;
+
+    document.activeElement?.blur();
+
+    setBlockingLoading(true);
+    setBlockingError("");
+
+    try {
+      const result = await applySeatStatus(blockingPreview.seatId, "blocked");
+
+      setBlockingPreview(null);
+
+      setBlockingResult({
+        ...result,
+        status: "blocked",
+      });
+    } catch (error) {
+      setBlockingError(
+        error.response?.data?.message || "Failed to block the seat.",
+      );
+
+      if (error.response?.status === 409) {
+        setBlockingPreview(null);
+      }
+    } finally {
+      setBlockingLoading(false);
+    }
+  };
+
+  const cancelBlocking = () => {
+    if (blockingLoading) return;
+
+    setBlockingPreview(null);
+    setBlockingError("");
+  };
+
+  const closeBlockingResult = () => {
+    setBlockingResult(null);
+  };
+
+  const clearBlockingError = () => {
+    setBlockingError("");
   };
 
   /*
@@ -309,6 +399,14 @@ export default function useLibraryMap({
     addItem,
     deleteItem,
     toggleBlockItem,
+    blockingPreview,
+    blockingLoading,
+    blockingError,
+    blockingResult,
+    confirmBlocking,
+    cancelBlocking,
+    closeBlockingResult,
+    clearBlockingError,
     rotateSelectedItem,
     handleItemSelect,
     handleMapPointerMove,

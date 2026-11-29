@@ -18,6 +18,15 @@ useLibraryMap
 */
 
 import PropTypes from "prop-types";
+import {
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  Button,
+  Alert,
+  CircularProgress,
+} from "@mui/material";
 import MapItem from "./MapItem";
 import MapToolbar from "./MapToolbar";
 import useLibraryMap from "../../hooks/useLibraryMap";
@@ -75,6 +84,14 @@ export default function LibraryMap({
     addItem,
     deleteItem,
     toggleBlockItem,
+    blockingPreview,
+    blockingLoading,
+    blockingError,
+    blockingResult,
+    confirmBlocking,
+    cancelBlocking,
+    closeBlockingResult,
+    clearBlockingError,
     rotateSelectedItem,
     handleItemSelect,
     handleMapPointerMove,
@@ -102,6 +119,28 @@ export default function LibraryMap({
 
     stopDragging();
     onSeatSelect(null);
+  };
+
+  // מחשבת חסימה עצמאית וחסימה בירושה מהשולחן.
+  const getEffectiveItemStatus = (item) => {
+    if (!isLibrarian) {
+      return item.status;
+    }
+
+    const ownStatus = item.ownStatus ?? item.status;
+
+    const parentTable =
+      item.tableId != null
+        ? items.find((table) => String(table.seatId) === String(item.tableId))
+        : null;
+
+    const parentStatus = parentTable?.ownStatus ?? parentTable?.status;
+
+    if (ownStatus === "blocked" || parentStatus === "blocked") {
+      return "blocked";
+    }
+
+    return ownStatus;
   };
 
   return (
@@ -249,8 +288,10 @@ export default function LibraryMap({
             אינו ניתן להזמנה או להמתנה.
             -------------------------------------------------
             */
+            const effectiveStatus = getEffectiveItemStatus(item);
+
             const normalizedItemStatus = String(
-              item.status || "",
+              effectiveStatus || "",
             ).toLowerCase();
 
             const isItemClickable =
@@ -273,7 +314,10 @@ export default function LibraryMap({
                 }}
               >
                 <MapItem
-                  item={item}
+                  item={{
+                    ...item,
+                    status: effectiveStatus,
+                  }}
                   isSelected={!readOnly && selectedSeatId === item.seatId}
                   onSelect={handleItemSelect}
                   isLibrarian={isLibrarian}
@@ -301,10 +345,242 @@ export default function LibraryMap({
             X: {Math.round(selectedItem.x)}%{" | "}
             Y: {Math.round(selectedItem.y)}%{" | "}
             Rotation: {selectedItem.rotation || 0}°{" | "}
-            Status: {selectedItem.status}
+            Status: {getEffectiveItemStatus(selectedItem)}
           </p>
+          {selectedItem.tableId != null && (
+            <p>
+              Own status: {selectedItem.ownStatus ?? selectedItem.status}
+              {" | "}
+              Parent table: #{selectedItem.tableId}
+            </p>
+          )}
           <p>Drag the item with the mouse to reposition it.</p>
         </div>
+      )}
+      {isLibrarian && (
+        <>
+          <Dialog
+            open={Boolean(blockingPreview)}
+            onClose={cancelBlocking}
+            disableEscapeKeyDown={blockingLoading}
+            fullWidth
+            maxWidth="sm"
+            className="seatBlockingDialog"
+            aria-labelledby="seat-blocking-title"
+          >
+            <DialogTitle id="seat-blocking-title">Confirm Blocking</DialogTitle>
+
+            <DialogContent dividers>
+              {blockingPreview && (
+                <>
+                  <div className="blockingSeatDetails">
+                    <strong>
+                      {blockingPreview.type.startsWith("table")
+                        ? "Table"
+                        : "Seat"}{" "}
+                      #{blockingPreview.seatId}
+                    </strong>
+
+                    <span>{blockingPreview.location}</span>
+                  </div>
+
+                  <div className="blockingStatistics">
+                    <div>
+                      <strong>{blockingPreview.reservations.length}</strong>
+                      <span>Affected Reservations</span>
+                    </div>
+
+                    <div>
+                      <strong>
+                        {
+                          blockingPreview.reservations.filter(
+                            (reservation) =>
+                              reservation.hasAlternativeSeat ||
+                              reservation.hasAlternativeTable,
+                          ).length
+                        }
+                      </strong>
+                      <span>Alternatives Found</span>
+                    </div>
+
+                    <div>
+                      <strong>
+                        {
+                          blockingPreview.reservations.filter(
+                            (reservation) =>
+                              !reservation.hasAlternativeSeat &&
+                              !reservation.hasAlternativeTable,
+                          ).length
+                        }
+                      </strong>
+                      <span>No Alternative Found</span>
+                    </div>
+                  </div>
+
+                  {blockingPreview.reservations.length === 0 ? (
+                    <Alert severity="success">
+                      No active or future reservations will be affected.
+                    </Alert>
+                  ) : (
+                    <div className="blockingReservationsList">
+                      {blockingPreview.reservations.map((reservation) => {
+                        const hasAlternative =
+                          reservation.hasAlternativeSeat ||
+                          reservation.hasAlternativeTable;
+
+                        return (
+                          <div
+                            key={reservation.reservationId}
+                            className="blockingReservationCard"
+                          >
+                            <div className="blockingReservationHeader">
+                              <strong>
+                                Reservation #{reservation.reservationId}
+                              </strong>
+
+                              <span>
+                                {reservation.groupSize > 1
+                                  ? `Group · ${reservation.groupSize} seats`
+                                  : "Individual"}
+                              </span>
+                            </div>
+
+                            <p>
+                              {reservation.reservationDate}
+                              {" | "}
+                              {reservation.startTime.slice(0, 5)}
+                              {" – "}
+                              {reservation.endTime.slice(0, 5)}
+                            </p>
+
+                            <p>
+                              User #{reservation.userId}
+                              {" | "}
+                              Seat #{reservation.seatId}
+                            </p>
+
+                            <Alert
+                              severity={hasAlternative ? "success" : "warning"}
+                            >
+                              {reservation.hasAlternativeSeat
+                                ? `Alternative seat found: #${reservation.alternativeSeats[0].seatId}`
+                                : reservation.hasAlternativeTable
+                                  ? `Alternative table found: #${reservation.alternativeTables[0].tableId}`
+                                  : "No suitable alternative found. Reservation may be cancelled."}
+                            </Alert>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <Alert severity="info" className="blockingInformation">
+                    Availability will be rechecked before blocking. Reservations
+                    may be moved or cancelled. The system will attempt to notify
+                    affected users.
+                  </Alert>
+                </>
+              )}
+
+              {blockingError && <Alert severity="error">{blockingError}</Alert>}
+            </DialogContent>
+
+            <DialogActions>
+              <Button onClick={cancelBlocking} disabled={blockingLoading}>
+                Cancel
+              </Button>
+
+              <Button
+                variant="contained"
+                color="error"
+                onClick={confirmBlocking}
+                disabled={blockingLoading}
+              >
+                {blockingLoading ? "Blocking..." : "Confirm Blocking"}
+              </Button>
+            </DialogActions>
+          </Dialog>
+
+          <Dialog
+            open={Boolean(blockingResult)}
+            onClose={closeBlockingResult}
+            fullWidth
+            maxWidth="sm"
+            className="seatBlockingDialog"
+            aria-labelledby="seat-blocking-result-title"
+          >
+            <DialogTitle id="seat-blocking-result-title">
+              {blockingResult?.status === "blocked"
+                ? "Blocking Completed"
+                : "Seat Reopened"}
+            </DialogTitle>
+
+            <DialogContent dividers>
+              <Alert severity="success">
+                {blockingResult?.status === "blocked"
+                  ? "The selected item has been successfully blocked."
+                  : "The selected item has been successfully reopened."}
+              </Alert>
+
+              {blockingResult?.status === "blocked" && (
+                <div className="blockingResultDetails">
+                  <div>
+                    <span>Moved seat reservations</span>
+                    <strong>
+                      {blockingResult.movedReservations?.length ?? 0}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Cancelled seat reservations</span>
+                    <strong>
+                      {blockingResult.cancelledReservations?.length ?? 0}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>Offers returned to waiting list</span>
+                    <strong>{blockingResult.requeuedOffersCount ?? 0}</strong>
+                  </div>
+                </div>
+              )}
+            </DialogContent>
+
+            <DialogActions>
+              <Button variant="contained" onClick={closeBlockingResult}>
+                Done
+              </Button>
+            </DialogActions>
+          </Dialog>
+
+          <Dialog
+            open={Boolean(blockingError) && !blockingPreview}
+            onClose={clearBlockingError}
+            fullWidth
+            maxWidth="xs"
+            className="seatBlockingDialog"
+          >
+            <DialogTitle>Unable to Update Seat</DialogTitle>
+
+            <DialogContent>
+              <Alert severity="error">{blockingError}</Alert>
+            </DialogContent>
+
+            <DialogActions>
+              <Button onClick={clearBlockingError}>Close</Button>
+            </DialogActions>
+          </Dialog>
+
+          <Dialog
+            open={blockingLoading && !blockingPreview}
+            className="seatBlockingDialog"
+          >
+            <DialogContent className="blockingLoadingContent">
+              <CircularProgress size={28} />
+              <span>Processing request...</span>
+            </DialogContent>
+          </Dialog>
+        </>
       )}
     </div>
   );

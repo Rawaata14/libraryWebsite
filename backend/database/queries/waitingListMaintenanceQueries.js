@@ -150,17 +150,28 @@ expireSeatOffer
 תוצאת פעולת ה-UPDATE.
 ---------------------------------------------------------
 */
-async function expireSeatOffer(waitingId) {
+async function expireSeatOffer(waitingId, currentDateTime) {
   const sql = `
     UPDATE waiting_list_seat
-
     SET status = 'expired'
-
     WHERE queueSeatId = ?
       AND status = 'offered'
+      AND offerExpiresAt <= ?
   `;
 
-  return doQuery(sql, [waitingId]);
+  return doQuery(sql, [waitingId, currentDateTime]);
+}
+
+// מסמנת המתנות והצעות למועדים שכבר התחילו כ-expired.
+async function expireStartedSeatEntries(currentDateTime) {
+  const sql = `
+    UPDATE waiting_list_seat
+    SET status = 'expired'
+    WHERE status IN ('waiting', 'offered')
+      AND TIMESTAMP(requestedDate, requestedStartTime) <= ?
+  `;
+
+  return doQuery(sql, [currentDateTime]);
 }
 
 /*
@@ -505,6 +516,7 @@ module.exports = {
   getExpiredSeatOffers,
   expireBookOffer,
   expireSeatOffer,
+  expireStartedSeatEntries,
   completeBookOffer,
   completeSeatOffer,
   releaseFinishedLoans,

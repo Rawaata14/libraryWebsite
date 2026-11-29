@@ -71,7 +71,7 @@ async function sendOptionalEmail(toEmail, subject, htmlMessage, textMessage) {
     await transporter.sendMail(mailOptions);
     return { success: true };
   } catch (error) {
-    console.error("Waiting-list email was not sent:", error);
+    console.error("Email was not sent:", error);
     return { success: false, error: error.message };
   }
 }
@@ -264,6 +264,40 @@ async function sendSeatCancellationEmail(
   }
 }
 
+// שולחת מייל על העברה או ביטול הזמנה בעקבות חסימת מקום.
+async function sendSeatBlockingUpdateEmail(
+  userEmail,
+  fullName,
+  message,
+  isCancelled,
+) {
+  const subject = isCancelled
+    ? "Library Reservation Cancelled"
+    : "Library Reservation Updated";
+
+  const htmlMessage = `
+    <div dir="ltr" style="font-family: Arial, sans-serif; color: #333;">
+      <h2>Hello ${escapeHtml(fullName)},</h2>
+      <p>${escapeHtml(message)}</p>
+      <p>Please check your account for updated reservation details.</p>
+      <p>We apologize for the inconvenience.</p>
+      <p>Best regards,</p>
+      <p><b>The Library Team</b></p>
+    </div>
+  `;
+
+  const textMessage = `Hello ${fullName},
+
+${message}
+
+Please check your account for updated reservation details.
+We apologize for the inconvenience.
+
+The Library Team`;
+
+  return sendOptionalEmail(userEmail, subject, htmlMessage, textMessage);
+}
+
 /*
 ---------------------------------------------------------
 sendSeatWaitingListOfferEmail
@@ -364,5 +398,6 @@ module.exports = {
   sendBookLoanEmail,
   sendSeatCancellationEmail,
   sendSeatWaitingListOfferEmail,
+  sendSeatBlockingUpdateEmail,
   sendPasswordResetEmail,
 };
