@@ -22,6 +22,7 @@ import {
   getReservationStartDateTime,
   isCancelledStatus,
   splitReservationsByTime,
+  isReservationCompleted,
 } from "../utils/reservationUtils";
 
 import { getLibraryDateTimeKey } from "../utils/libraryDateTime";
@@ -84,7 +85,8 @@ export default function useMyReservations() {
     return Boolean(
       reservationStart &&
       reservationStart > getLibraryDateTimeKey() &&
-      !isCancelledStatus(reservation.status),
+      !isCancelledStatus(reservation.status) &&
+      !isReservationCompleted(reservation),
     );
   };
 

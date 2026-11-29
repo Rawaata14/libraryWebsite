@@ -1399,16 +1399,20 @@ async function offerReleasedSeatsAfterBlocking(
   return offers;
 }
 
-/*
----------------------------------------------------------
-getAllReservations
+// עדכון הזמנות שהגיעו לשעת הסיום לסטטוס completed.
+async function completeFinishedReservations() {
+  const sql = `
+    UPDATE seat_reservation
+    SET status = 'completed'
+    WHERE LOWER(status) IN ('occupied', 'confirmed', 'active')
+      AND TIMESTAMP(reservationDate, endTime) <= ?
+  `;
 
-תפקיד:
-מחזירה לספרנית את כל ההזמנות.
-DATE_FORMAT מונע המרה אוטומטית של DATE ל-UTC.
----------------------------------------------------------
-*/
-async function getAllReservations() {
+  return await doQuery(sql, [getLibraryDateTime().sqlDateTime]);
+}
+
+// שליפת כלל ההזמנות או הזמנות לתאריך מסוים עבור הספרנית.
+async function getAllReservations(reservationDate = null) {
   try {
     const sql = `
       SELECT
@@ -1427,23 +1431,34 @@ async function getAllReservations() {
           sr.endTime,
           '%H:%i:%s'
         ) AS endTime,
-        sr.status,
+        CASE
+          WHEN LOWER(sr.status) IN ('occupied', 'confirmed', 'active')
+            AND TIMESTAMP(sr.reservationDate, sr.endTime) <= ?
+          THEN 'completed'
+          ELSE sr.status
+        END AS status,
         u.fullName,
         u.email,
         u.phone,
         s.location,
-        s.type AS seatType
+        s.type AS seatType,
+        s.tableId
       FROM seat_reservation AS sr
-      INNER JOIN user AS u
+      LEFT JOIN user AS u
         ON sr.userId = u.userId
-      INNER JOIN seat AS s
+      LEFT JOIN seat AS s
         ON sr.seatId = s.seatId
+      ${reservationDate ? "WHERE sr.reservationDate = ?" : ""}
       ORDER BY
         sr.reservationDate DESC,
-        sr.startTime DESC
+        sr.startTime ASC,
+        sr.reservationId ASC
     `;
 
-    const reservations = await doQuery(sql);
+    const reservations = await doQuery(sql, [
+      getLibraryDateTime().sqlDateTime,
+      ...(reservationDate ? [reservationDate] : []),
+    ]);
 
     return {
       success: true,
@@ -1458,7 +1473,6 @@ async function getAllReservations() {
     };
   }
 }
-
 /*
 ---------------------------------------------------------
 getReservationsByUser
@@ -1477,7 +1491,12 @@ async function getReservationsByUser(userId) {
     DATE_FORMAT(sr.reservationDate, '%Y-%m-%d') AS reservationDate,
     TIME_FORMAT(sr.startTime, '%H:%i:%s') AS startTime,
     TIME_FORMAT(sr.endTime, '%H:%i:%s') AS endTime,
-    sr.status,
+    CASE
+      WHEN LOWER(sr.status) IN ('occupied', 'confirmed', 'active')
+        AND TIMESTAMP(sr.reservationDate, sr.endTime) <= ?
+      THEN 'completed'
+      ELSE sr.status
+    END AS status,
     s.location
   FROM seat_reservation AS sr
   LEFT JOIN seat AS s
@@ -1488,7 +1507,10 @@ async function getReservationsByUser(userId) {
     sr.startTime ASC
 `;
 
-    const reservations = await doQuery(sql, [userId]);
+    const reservations = await doQuery(sql, [
+      getLibraryDateTime().sqlDateTime,
+      userId,
+    ]);
 
     return {
       success: true,
@@ -1602,12 +1624,13 @@ async function cancelReservation(reservationId, userId) {
 
       const libraryNow = getLibraryDateTime();
 
-      const reservationStartKey = `${reservationDate}T${reservationStartTime}`;
+      const reservationStartKey = `${reservationDate}T${reservationStartTime?.slice(0, 5)}`;
 
       // 6. מניעת ביטול לאחר שעת ההתחלה
       if (
         !reservationDate ||
         !reservationStartTime ||
+        String(reservation.status).toLowerCase() === "completed" ||
         reservationStartKey <= libraryNow.dateTimeKey
       ) {
         return {
@@ -1621,17 +1644,22 @@ async function cancelReservation(reservationId, userId) {
       // 7. ביטול ההזמנה
       const [result] = await connection.query(
         `UPDATE seat_reservation
-           SET status = 'cancelled'
-           WHERE reservationId = ?
-             AND userId = ?
-             AND LOWER(status) NOT IN (
-               'cancelled', 'canceled'
-             )`,
-        [reservationId, userId],
+     SET status = 'cancelled'
+     WHERE reservationId = ?
+       AND userId = ?
+       AND LOWER(status) NOT IN (
+         'cancelled', 'canceled', 'completed'
+       )
+       AND TIMESTAMP(reservationDate, startTime) > ?`,
+        [reservationId, userId, getLibraryDateTime().sqlDateTime],
       );
 
       if (result.affectedRows !== 1) {
-        throw new Error("Failed to cancel reservation");
+        return {
+          success: false,
+          cancellationClosed: true,
+          message: "This reservation can no longer be cancelled.",
+        };
       }
 
       // 8. יצירת הצעה באותה טרנזקציה
@@ -1823,20 +1851,42 @@ async function cancelReservationByLibrarian(
 
       const reservationEndTime = normalizeTime(reservation.endTime);
 
-      // 6. ביטול ההזמנה
-      // ספרנית רשאית לבטל גם לאחר שעת ההתחלה
+      const libraryNow = getLibraryDateTime();
+
+      const reservationEndKey = `${reservationDate}T${reservationEndTime?.slice(0, 5)}`;
+
+      // מניעת ביטול הזמנה שהסתיימה.
+      if (
+        !reservationDate ||
+        !reservationEndTime ||
+        String(reservation.status).toLowerCase() === "completed" ||
+        reservationEndKey <= libraryNow.dateTimeKey
+      ) {
+        return {
+          success: false,
+          cancellationClosed: true,
+          message: "Completed reservations cannot be cancelled.",
+        };
+      }
+
+      // ביטול חריג מותר עד שעת סיום ההזמנה.
       const [result] = await connection.query(
         `UPDATE seat_reservation
-           SET status = 'cancelled'
-           WHERE reservationId = ?
-             AND LOWER(status) NOT IN (
-               'cancelled', 'canceled'
-             )`,
-        [reservationId],
+     SET status = 'cancelled'
+     WHERE reservationId = ?
+       AND LOWER(status) NOT IN (
+         'cancelled', 'canceled', 'completed'
+       )
+       AND TIMESTAMP(reservationDate, endTime) > ?`,
+        [reservationId, getLibraryDateTime().sqlDateTime],
       );
 
       if (result.affectedRows !== 1) {
-        throw new Error("Failed to cancel reservation");
+        return {
+          success: false,
+          cancellationClosed: true,
+          message: "This reservation can no longer be cancelled.",
+        };
       }
 
       // 7. יצירת הצעה לממתין באותה טרנזקציה
@@ -2143,6 +2193,7 @@ module.exports = {
   getAlternativeIndividualSeats,
   relocateAffectedReservation,
   offerReleasedSeatsAfterBlocking,
+  completeFinishedReservations,
   getAllReservations,
   getReservationsByUser,
   getReservationById,

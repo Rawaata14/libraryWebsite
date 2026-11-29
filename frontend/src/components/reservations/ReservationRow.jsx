@@ -25,6 +25,8 @@ import {
   getStatusLabel,
   getStatusClass,
   isCancelledStatus,
+  getEffectiveReservationStatus,
+  isCompletedStatus,
 } from "../../utils/reservationUtils";
 import PropTypes from "prop-types";
 import { reservationPropType } from "../../propTypes/reservationPropTypes";
@@ -34,7 +36,12 @@ export default function ReservationRow({
   onCancel,
   onSendMessage,
 }) {
-  const isCancelled = isCancelledStatus(reservation.status);
+  const effectiveStatus = getEffectiveReservationStatus(reservation);
+
+  const isCancelled = isCancelledStatus(effectiveStatus);
+  const isCompleted = isCompletedStatus(effectiveStatus);
+
+  const canCancel = !isCancelled && !isCompleted;
 
   return (
     <tr>
@@ -52,7 +59,15 @@ export default function ReservationRow({
 
       <td>
         <div className="reservationSeatDetails">
-          <strong>Seat {reservation.seatId}</strong>
+          <strong>
+            {reservation.seatId != null
+              ? `Seat ${reservation.seatId}`
+              : "Unknown Seat"}
+          </strong>
+
+          {reservation.tableId != null && (
+            <span>Table {reservation.tableId}</span>
+          )}
 
           <span>{formatLocation(reservation.location)}</span>
         </div>
@@ -67,10 +82,8 @@ export default function ReservationRow({
       </td>
 
       <td>
-        <span
-          className={`managementStatus ${getStatusClass(reservation.status)}`}
-        >
-          {getStatusLabel(reservation.status)}
+        <span className={`managementStatus ${getStatusClass(effectiveStatus)}`}>
+          {getStatusLabel(effectiveStatus)}
         </span>
       </td>
 
@@ -84,7 +97,7 @@ export default function ReservationRow({
             Send Message
           </button>
 
-          {!isCancelled ? (
+          {canCancel ? (
             <button
               type="button"
               className="librarianCancelButton"
@@ -93,7 +106,9 @@ export default function ReservationRow({
               Cancel
             </button>
           ) : (
-            <span className="noActionText">Cancelled</span>
+            <span className="noActionText">
+              {isCompleted ? "Completed" : "Cancelled"}
+            </span>
           )}
         </div>
       </td>

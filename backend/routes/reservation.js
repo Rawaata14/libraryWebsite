@@ -25,6 +25,7 @@ const waitingListService = require("../services/waitingListService");
 const { sendLibraryEmail } = require("../utils/mailer");
 const seatQueries = require("../database/queries/seatQueries");
 const { requireAuth } = require("../middleware/auth");
+const { isValidDate } = require("../utils/formatters");
 const router = express.Router();
 
 /*
@@ -133,32 +134,29 @@ router.post("/reserve-seat", requireAuth, async (req, res) => {
   }
 });
 
-/*
----------------------------------------------------------
-GET /reservations/get-reservations
-
-תפקיד:
-מחזירה הזמנות לפי תפקיד המשתמש:
-- ספרנית מקבלת את כל ההזמנות.
-- משתמש רגיל מקבל רק את ההזמנות שלו.
----------------------------------------------------------
-*/
-router.get("/get-reservations", async (req, res) => {
+// שליפת הזמנות לפי הרשאות המשתמש ותאריך אופציונלי לספרנית.
+router.get("/get-reservations", requireAuth, async (req, res) => {
   try {
-    if (!req.session?.user) {
-      return res.status(401).json({
-        message: "Unauthorized",
-      });
-    }
+    const { date } = req.query;
+    const { userId, role } = req.session.user;
 
     let result;
 
-    if (req.session.user.role === "librarian") {
-      result = await reservationQueries.getAllReservations();
+    if (role === "librarian") {
+      if (
+        date !== undefined &&
+        (typeof date !== "string" ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+          !isValidDate(date))
+      ) {
+        return res.status(400).json({
+          message: "Invalid reservation date",
+        });
+      }
+
+      result = await reservationQueries.getAllReservations(date || null);
     } else {
-      result = await reservationQueries.getReservationsByUser(
-        req.session.user.userId,
-      );
+      result = await reservationQueries.getReservationsByUser(userId);
     }
 
     if (!result.success) {
@@ -374,6 +372,13 @@ router.patch("/:reservationId/librarian-cancel", async (req, res) => {
     if (result.alreadyCancelled) {
       return res.status(409).json({
         message: result.message || "Reservation is already cancelled",
+      });
+    }
+
+    if (result.cancellationClosed) {
+      return res.status(409).json({
+        message:
+          result.message || "Completed reservations cannot be cancelled.",
       });
     }
 

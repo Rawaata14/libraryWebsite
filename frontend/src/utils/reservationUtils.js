@@ -128,6 +128,32 @@ isCancelledStatus
 export const isCancelledStatus = (status) =>
   ["cancelled", "canceled"].includes(status?.toLowerCase());
 
+export const isCompletedStatus = (status) =>
+  status?.toLowerCase() === "completed";
+
+export const isReservationCompleted = (
+  reservation,
+  currentDateTimeKey = getLibraryDateTimeKey(),
+) => {
+  const reservationEnd = getReservationEndDateTime(reservation);
+
+  return (
+    isCompletedStatus(reservation.status) ||
+    (["occupied", "confirmed", "active"].includes(
+      reservation.status?.toLowerCase(),
+    ) &&
+      Boolean(reservationEnd && reservationEnd <= currentDateTimeKey))
+  );
+};
+
+export const getEffectiveReservationStatus = (
+  reservation,
+  currentDateTimeKey = getLibraryDateTimeKey(),
+) =>
+  isReservationCompleted(reservation, currentDateTimeKey)
+    ? "completed"
+    : reservation.status;
+
 /*
 ---------------------------------------------------------
 filterReservations
@@ -142,7 +168,8 @@ export const filterReservations = (reservations, searchText, statusFilter) => {
     .toLowerCase();
 
   return reservations.filter((reservation) => {
-    const normalizedStatus = reservation.status?.toLowerCase();
+    const normalizedStatus =
+      getEffectiveReservationStatus(reservation)?.toLowerCase();
 
     const matchesStatus =
       statusFilter === "all" ||
@@ -176,17 +203,21 @@ countActiveReservations
 ---------------------------------------------------------
 */
 export const countActiveReservations = (reservations) =>
-  reservations.filter((reservation) =>
-    ["occupied", "confirmed"].includes(reservation.status?.toLowerCase()),
+  reservations.filter(
+    (reservation) =>
+      ["occupied", "confirmed", "active"].includes(
+        reservation.status?.toLowerCase(),
+      ) && !isReservationCompleted(reservation),
   ).length;
 
-/*
----------------------------------------------------------
-countCancelledReservations
----------------------------------------------------------
-*/
+// ספירת הזמנות שבוטלו.
 export const countCancelledReservations = (reservations) =>
   reservations.filter((reservation) => isCancelledStatus(reservation.status))
+    .length;
+
+// ספירת הזמנות שהסתיימו.
+export const countCompletedReservations = (reservations) =>
+  reservations.filter((reservation) => isReservationCompleted(reservation))
     .length;
 
 /*
@@ -236,8 +267,9 @@ export const splitReservationsByTime = (
 
       return Boolean(
         reservationEnd &&
-        reservationEnd >= currentDateTimeKey &&
-        !isCancelledStatus(reservation.status),
+        reservationEnd > currentDateTimeKey &&
+        !isCancelledStatus(reservation.status) &&
+        !isReservationCompleted(reservation, currentDateTimeKey),
       );
     })
     .sort((firstReservation, secondReservation) => {
@@ -254,8 +286,9 @@ export const splitReservationsByTime = (
 
       return (
         !reservationEnd ||
-        reservationEnd < currentDateTimeKey ||
-        isCancelledStatus(reservation.status)
+        reservationEnd <= currentDateTimeKey ||
+        isCancelledStatus(reservation.status) ||
+        isReservationCompleted(reservation, currentDateTimeKey)
       );
     })
     .sort((firstReservation, secondReservation) => {
@@ -286,9 +319,10 @@ export const countTodayReservations = (reservations, todayStr) =>
       reservation.reservationDate || reservation.date,
     );
 
-    const isActive = ["occupied", "confirmed"].includes(
-      reservation.status?.toLowerCase(),
-    );
+    const isActive =
+      ["occupied", "confirmed", "active"].includes(
+        reservation.status?.toLowerCase(),
+      ) && !isReservationCompleted(reservation);
 
     return reservationDate === todayStr && isActive;
   }).length;

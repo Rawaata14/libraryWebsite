@@ -22,18 +22,12 @@ import axios from "axios";
 
 import { buildApiUrl } from "../config/api";
 
-/*
----------------------------------------------------------
-getReservations
-
-תפקיד:
-שולפת מהשרת את רשימת ההזמנות שהמשתמש המחובר
-מורשה לראות בהתאם ל-session ולתפקיד שלו.
----------------------------------------------------------
-*/
-export const getReservations = async () => {
+// שליפת הזמנות בהתאם להרשאות המשתמש ולתאריך אופציונלי.
+export const getReservations = async (date = "", signal) => {
   return axios.get(buildApiUrl("/reservations/get-reservations"), {
+    params: date ? { date } : {},
     withCredentials: true,
+    signal,
   });
 };
 

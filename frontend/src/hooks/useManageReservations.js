@@ -9,7 +9,7 @@ Custom Hook המרכז את מצב ולוגיקת דף ניהול ההזמנות
 =========================================================
 */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   cancelReservationByLibrarian,
@@ -22,15 +22,31 @@ import {
   countCancelledReservations,
   countTodayReservations,
   filterReservations,
+  countCompletedReservations,
+  isReservationCompleted,
+  isCancelledStatus,
 } from "../utils/reservationUtils";
 
 import { getLibraryDateValue } from "../utils/libraryDateTime";
 
 export default function useManageReservations() {
   const [reservations, setReservations] = useState([]);
+  const [currentTime, setCurrentTime] = useState(Date.now());
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      setCurrentTime(Date.now());
+    }, 60000);
+
+    return () => window.clearInterval(intervalId);
+  }, []);
   const [searchText, setSearchText] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [dateFilter, setDateFilter] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
 
+  const pageSize = 15;
+  const requestController = useRef(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -59,21 +75,30 @@ export default function useManageReservations() {
     setSuccessMessage("");
   }, []);
 
-  /*
-  ---------------------------------------------------------
-  fetchReservations
-  ---------------------------------------------------------
-  */
+  // טעינת הזמנות לפי התאריך הנבחר וביטול בקשות קודמות.
   const fetchReservations = useCallback(async () => {
+    requestController.current?.abort();
+
+    const controller = new AbortController();
+    requestController.current = controller;
+
     try {
       setIsLoading(true);
       setErrorMessage("");
 
-      const response = await getReservations();
+      const response = await getReservations(dateFilter, controller.signal);
 
-      setReservations(response.data.reservations || []);
+      if (!controller.signal.aborted) {
+        setReservations(response.data.reservations || []);
+      }
     } catch (error) {
-      console.error("Error fetching reservations for librarian:", error);
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      setReservations([]);
+
+      console.error("Error fetching reservations:", error);
 
       if (error.response?.status === 401) {
         setErrorMessage("You must be logged in to view reservations.");
@@ -86,12 +111,18 @@ export default function useManageReservations() {
         );
       }
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
     }
-  }, []);
+  }, [dateFilter]);
 
   useEffect(() => {
     fetchReservations();
+
+    return () => {
+      requestController.current?.abort();
+    };
   }, [fetchReservations]);
 
   /*
@@ -100,6 +131,13 @@ export default function useManageReservations() {
   ---------------------------------------------------------
   */
   const openCancellationDialog = (reservation) => {
+    if (
+      isReservationCompleted(reservation) ||
+      isCancelledStatus(reservation.status)
+    ) {
+      setErrorMessage("This reservation can no longer be cancelled.");
+      return;
+    }
     setSelectedReservation(reservation);
     setCancellationReason("");
     clearFeedbackMessages();
@@ -126,6 +164,12 @@ export default function useManageReservations() {
   */
   const handleLibrarianCancellation = async () => {
     if (!selectedReservation) {
+      return;
+    }
+    if (isReservationCompleted(selectedReservation)) {
+      setSelectedReservation(null);
+      setCancellationReason("");
+      setErrorMessage("Completed reservations cannot be cancelled.");
       return;
     }
 
@@ -277,14 +321,65 @@ export default function useManageReservations() {
     }
   };
 
+  const handleSearchChange = (value) => {
+    setSearchText(value);
+    setCurrentPage(1);
+  };
+
+  const handleStatusChange = (value) => {
+    setStatusFilter(value);
+    setCurrentPage(1);
+  };
+
+  const handleDateChange = (value) => {
+    if (value !== dateFilter) {
+      requestController.current?.abort();
+      setReservations([]);
+      setIsLoading(true);
+      setDateFilter(value);
+    }
+
+    setCurrentPage(1);
+  };
+
+  const showTodayReservations = () => {
+    handleDateChange(getLibraryDateValue());
+  };
+
+  const clearFilters = () => {
+    setSearchText("");
+    setStatusFilter("all");
+    handleDateChange("");
+  };
+
   const filteredReservations = useMemo(
     () => filterReservations(reservations, searchText, statusFilter),
-    [reservations, searchText, statusFilter],
+    [reservations, searchText, statusFilter, currentTime],
   );
+
+  // חלוקת תוצאות הסינון לעמודים.
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredReservations.length / pageSize),
+  );
+
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  const startIndex = (safeCurrentPage - 1) * pageSize;
+
+  const paginatedReservations = filteredReservations.slice(
+    startIndex,
+    startIndex + pageSize,
+  );
+
+  const handlePageChange = (page) => {
+    setCurrentPage(Math.max(1, Math.min(page, totalPages)));
+  };
 
   const activeReservationsCount = countActiveReservations(reservations);
 
   const cancelledReservationsCount = countCancelledReservations(reservations);
+  const completedReservationsCount = countCompletedReservations(reservations);
 
   /*
   ספירת ההזמנות של היום לפי התאריך בישראל,
@@ -292,16 +387,26 @@ export default function useManageReservations() {
   */
   const todayReservationsCount = useMemo(
     () => countTodayReservations(reservations, getLibraryDateValue()),
-    [reservations],
+    [reservations, currentTime],
   );
 
   return {
     reservations,
     filteredReservations,
+    paginatedReservations,
     searchText,
-    setSearchText,
+    setSearchText: handleSearchChange,
     statusFilter,
-    setStatusFilter,
+    setStatusFilter: handleStatusChange,
+    dateFilter,
+    setDateFilter: handleDateChange,
+    showTodayReservations,
+    clearFilters,
+    currentPage: safeCurrentPage,
+    totalPages,
+    pageSize,
+    startIndex,
+    handlePageChange,
     isLoading,
     errorMessage,
     clearErrorMessage: () => setErrorMessage(""),
@@ -327,5 +432,6 @@ export default function useManageReservations() {
     activeReservationsCount,
     cancelledReservationsCount,
     todayReservationsCount,
+    completedReservationsCount,
   };
 }

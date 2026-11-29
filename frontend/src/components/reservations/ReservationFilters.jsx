@@ -1,26 +1,16 @@
-/*
-=========================================================
-ReservationFilters.jsx
-
-תיאור הקובץ:
-מציג את כלי החיפוש והסינון של רשימת ההזמנות.
-
-הקומפוננטה כוללת:
-- חיפוש לפי שם משתמש, אימייל, מספר כיסא
-  או מזהה הזמנה.
-- סינון לפי סטטוס ההזמנה.
-
-הקומפוננטה אינה שומרת state פנימי.
-=========================================================
-*/
+// רכיב חיפוש וסינון הזמנות לפי סטטוס ותאריך.
 
 import PropTypes from "prop-types";
 
 export default function ReservationFilters({
   searchText,
   statusFilter,
+  dateFilter,
   onSearchChange,
   onStatusChange,
+  onDateChange,
+  onToday,
+  onClearFilters,
 }) {
   return (
     <div className="managementFilters">
@@ -38,28 +28,46 @@ export default function ReservationFilters({
         aria-label="Filter reservations by status"
       >
         <option value="all">All Statuses</option>
-
         <option value="occupied">Confirmed</option>
-
         <option value="cancelled">Cancelled</option>
-
         <option value="completed">Completed</option>
       </select>
+
+      <input
+        type="date"
+        value={dateFilter}
+        onChange={(event) => onDateChange(event.target.value)}
+        aria-label="Filter reservations by date"
+      />
+
+      <div className="managementFilterActions">
+        <button
+          type="button"
+          className="managementTodayButton"
+          onClick={onToday}
+        >
+          Today
+        </button>
+
+        <button
+          type="button"
+          className="managementClearButton"
+          onClick={onClearFilters}
+        >
+          Clear Filters
+        </button>
+      </div>
     </div>
   );
 }
 
-/*
----------------------------------------------------------
-ReservationFilters.propTypes
-
-תפקיד:
-מגדיר את ערכי הסינון ואת פעולות שינוי החיפוש והסטטוס.
----------------------------------------------------------
-*/
 ReservationFilters.propTypes = {
   searchText: PropTypes.string.isRequired,
   statusFilter: PropTypes.string.isRequired,
+  dateFilter: PropTypes.string.isRequired,
   onSearchChange: PropTypes.func.isRequired,
   onStatusChange: PropTypes.func.isRequired,
+  onDateChange: PropTypes.func.isRequired,
+  onToday: PropTypes.func.isRequired,
+  onClearFilters: PropTypes.func.isRequired,
 };

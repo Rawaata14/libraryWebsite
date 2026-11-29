@@ -119,9 +119,15 @@ manage-reservations.css
   border: 1px solid rgba(244, 67, 54, 0.4);
 }
 
+.managementSummaryPeriod {
+  margin: 0 0 14px;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 0.95rem;
+}
+
 .managementSummaryGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 18px;
   margin-bottom: 26px;
 }
@@ -157,7 +163,11 @@ manage-reservations.css
 */
 .managementFilters {
   display: grid;
-  grid-template-columns: 2fr 1fr 1.2fr 1fr;
+  grid-template-columns:
+    minmax(220px, 2fr)
+    minmax(130px, 1fr)
+    minmax(150px, 1fr)
+    auto;
   gap: 14px;
   align-items: center;
   margin-bottom: 24px;
@@ -180,6 +190,41 @@ manage-reservations.css
   outline: none;
   border-color: #ffb74d;
   box-shadow: 0 0 0 3px rgba(255, 183, 77, 0.2);
+}
+
+.managementFilterActions {
+  display: flex;
+  gap: 8px;
+}
+
+.managementTodayButton,
+.managementClearButton {
+  padding: 12px 14px;
+  border-radius: 11px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.managementTodayButton {
+  color: #ffffff;
+  background: #914a36;
+  border: 1px solid #a46b56;
+}
+
+.managementTodayButton:hover {
+  background: #a85a42;
+}
+
+.managementClearButton {
+  color: #ffffff;
+  background: transparent;
+  border: 1px solid #a46b56;
+}
+
+.managementClearButton:hover {
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .reservationsTableWrapper {
@@ -218,6 +263,52 @@ manage-reservations.css
 
 .reservationsManagementTable tbody tr:last-child td {
   border-bottom: none;
+}
+
+.managementPagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.managementPaginationInfo {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 0.9rem;
+}
+
+.managementPaginationControls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.managementPaginationControls button {
+  padding: 8px 12px;
+  border: 1px solid #a46b56;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.managementPaginationControls button:hover:not(:disabled) {
+  background: #914a36;
+}
+
+.managementPaginationControls button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.managementPaginationControls span {
+  padding: 0 8px;
+  color: #ffb74d;
+  font-size: 0.9rem;
 }
 
 .reservationUserDetails,
@@ -637,7 +728,7 @@ manage-reservations.css
 
 @media (max-width: 900px) {
   .managementSummaryGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .managementFilters {
@@ -646,6 +737,10 @@ manage-reservations.css
 }
 
 @media (max-width: 650px) {
+  .managementSummaryGrid {
+    grid-template-columns: 1fr;
+  }
+
   .manageReservationsPage {
     padding: 24px 14px;
   }
@@ -681,5 +776,22 @@ manage-reservations.css
   .cancelMessageButton,
   .confirmMessageButton {
     width: 100%;
+  }
+
+  .managementFilterActions {
+    width: 100%;
+  }
+
+  .managementFilterActions button {
+    flex: 1;
+  }
+
+  .managementPagination {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .managementPaginationControls {
+    justify-content: center;
   }
 }

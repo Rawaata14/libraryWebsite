@@ -39,14 +39,22 @@ ManageReservationsPage
 ---------------------------------------------------------
 */
 export default function ManageReservationsPage() {
-
   const {
     reservations,
     filteredReservations,
+    paginatedReservations,
     searchText,
     setSearchText,
     statusFilter,
     setStatusFilter,
+    dateFilter,
+    setDateFilter,
+    showTodayReservations,
+    clearFilters,
+    currentPage,
+    totalPages,
+    startIndex,
+    handlePageChange,
     isLoading,
     errorMessage,
     clearErrorMessage,
@@ -71,6 +79,7 @@ export default function ManageReservationsPage() {
     fetchReservations,
     activeReservationsCount,
     cancelledReservationsCount,
+    completedReservationsCount,
   } = useManageReservations();
 
   return (
@@ -148,11 +157,25 @@ export default function ManageReservationsPage() {
           =================================================
           */}
 
-          <ReservationSummary
-            totalReservations={reservations.length}
-            activeReservations={activeReservationsCount}
-            cancelledReservations={cancelledReservationsCount}
-          />
+          <p className="managementSummaryPeriod">
+            {isLoading
+              ? "Loading reservation summary..."
+              : dateFilter
+                ? `Reservation summary for ${dateFilter
+                    .split("-")
+                    .reverse()
+                    .join("/")}`
+                : "Reservation summary for all dates"}
+          </p>
+
+          {!isLoading && (
+            <ReservationSummary
+              totalReservations={reservations.length}
+              activeReservations={activeReservationsCount}
+              completedReservations={completedReservationsCount}
+              cancelledReservations={cancelledReservationsCount}
+            />
+          )}
 
           {/*
           =================================================
@@ -163,8 +186,12 @@ export default function ManageReservationsPage() {
           <ReservationFilters
             searchText={searchText}
             statusFilter={statusFilter}
+            dateFilter={dateFilter}
             onSearchChange={setSearchText}
             onStatusChange={setStatusFilter}
+            onDateChange={setDateFilter}
+            onToday={showTodayReservations}
+            onClearFilters={clearFilters}
           />
 
           {/*
@@ -174,11 +201,62 @@ export default function ManageReservationsPage() {
           */}
 
           <ReservationsTable
-            reservations={filteredReservations}
+            reservations={paginatedReservations}
             isLoading={isLoading}
             onCancel={openCancellationDialog}
             onSendMessage={openMessageDialog}
           />
+
+          {!isLoading && filteredReservations.length > 0 && (
+            <div className="managementPagination">
+              <span className="managementPaginationInfo">
+                Showing {startIndex + 1}–
+                {startIndex + paginatedReservations.length} of{" "}
+                {filteredReservations.length} reservations
+              </span>
+
+              <nav
+                className="managementPaginationControls"
+                aria-label="Reservations pagination"
+              >
+                <button
+                  type="button"
+                  disabled={currentPage === 1}
+                  onClick={() => handlePageChange(1)}
+                >
+                  First
+                </button>
+
+                <button
+                  type="button"
+                  disabled={currentPage === 1}
+                  onClick={() => handlePageChange(currentPage - 1)}
+                >
+                  Previous
+                </button>
+
+                <span aria-live="polite">
+                  Page {currentPage} of {totalPages}
+                </span>
+
+                <button
+                  type="button"
+                  disabled={currentPage === totalPages}
+                  onClick={() => handlePageChange(currentPage + 1)}
+                >
+                  Next
+                </button>
+
+                <button
+                  type="button"
+                  disabled={currentPage === totalPages}
+                  onClick={() => handlePageChange(totalPages)}
+                >
+                  Last
+                </button>
+              </nav>
+            </div>
+          )}
         </section>
       </main>
 

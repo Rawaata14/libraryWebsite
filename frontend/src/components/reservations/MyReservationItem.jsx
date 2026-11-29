@@ -22,6 +22,7 @@ import {
   formatReservationTime,
   getStatusClass,
   getStatusLabel,
+  getEffectiveReservationStatus,
 } from "../../utils/reservationUtils";
 
 /*
@@ -39,6 +40,7 @@ export default function MyReservationItem({
   isCancelling,
   onCancel,
 }) {
+  const effectiveStatus = getEffectiveReservationStatus(reservation);
   return (
     <article className="myReservationItem">
       <div className="reservationSeatIcon">🪑</div>
@@ -74,14 +76,12 @@ export default function MyReservationItem({
 
       <div className="reservationActionsColumn">
         <span
-          className={`myReservationStatus ${getStatusClass(
-            reservation.status,
-          )}`}
+          className={`myReservationStatus ${getStatusClass(effectiveStatus)}`}
         >
-          {getStatusLabel(reservation.status)}
+          {getStatusLabel(effectiveStatus)}
         </span>
 
-        {canCancel && (
+        {canCancel && effectiveStatus !== "completed" && (
           <button
             type="button"
             className="cancelReservationButton"

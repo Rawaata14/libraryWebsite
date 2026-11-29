@@ -23,6 +23,9 @@ waitingListScheduler.js
 */
 
 const waitingListService = require("./waitingListService");
+const {
+  completeFinishedReservations,
+} = require("../database/queries/reservationQueries");
 
 /*
 משתנה השומר את מזהה ה-setInterval.
@@ -70,34 +73,17 @@ async function runWaitingListMaintenance() {
   isRunning = true;
 
   try {
-    /*
-    סיום השאלות ספרים שהגיע זמן החזרתן.
+    try {
+      await completeFinishedReservations();
+    } catch (error) {
+      console.error("Reservation completion failed:", error);
+    }
 
-    לאחר החזרת הספר למלאי, השירות בודק
-    אם קיים משתמש שממתין לספר.
-    */
     await waitingListService.releaseFinishedLoansAndOfferBooks();
-
-    /*
-    טיפול בהצעות שפג תוקפן.
-
-    אם המשתמש הראשון לא הזמין בזמן,
-    ההצעה תעבור למשתמש הבא בתור.
-    */
     await waitingListService.processExpiredOffers();
   } catch (error) {
-    /*
-    המתזמן פועל ברקע.
-
-    לכן שגיאה במחזור התחזוקה נרשמת
-    בקונסול אך אינה מפילה את השרת.
-    */
     console.error("Waiting-list maintenance failed:", error);
   } finally {
-    /*
-    שחרור נעילת המחזור גם לאחר שגיאה,
-    כדי שהמחזור הבא יוכל לפעול.
-    */
     isRunning = false;
   }
 }

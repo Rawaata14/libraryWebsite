@@ -23,7 +23,9 @@ export const reservationPropType = PropTypes.shape({
     .isRequired,
   fullName: PropTypes.string,
   email: PropTypes.string,
-  seatId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired,
+  seatId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
+
+  tableId: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   location: PropTypes.string,
   reservationDate: PropTypes.string.isRequired,
   startTime: PropTypes.string.isRequired,

@@ -20,6 +20,7 @@ import PropTypes from "prop-types";
 export default function ReservationSummary({
   totalReservations,
   activeReservations,
+  completedReservations,
   cancelledReservations,
 }) {
   return (
@@ -39,6 +40,15 @@ export default function ReservationSummary({
         <div>
           <strong>{activeReservations}</strong>
           <p>Active Reservations</p>
+        </div>
+      </div>
+
+      <div className="managementSummaryCard">
+        <span aria-hidden="true">🏁</span>
+
+        <div>
+          <strong>{completedReservations}</strong>
+          <p>Completed Reservations</p>
         </div>
       </div>
 
@@ -66,4 +76,5 @@ ReservationSummary.propTypes = {
   totalReservations: PropTypes.number.isRequired,
   activeReservations: PropTypes.number.isRequired,
   cancelledReservations: PropTypes.number.isRequired,
+  completedReservations: PropTypes.number.isRequired,
 };
