@@ -20,42 +20,89 @@ const { requireLibrarian } = require("../middleware/auth");
 const {
   getTodayReservationsCount,
   getHourlyReservationsForToday,
-  getRecentTodayReservations,
 } = require("../database/queries/reservationQueries");
 const {
-  getLoansCountByStatus,
+  getOverdueLoansCount,
   getAllLoansListForLibrarian,
-  getTodaysLoansListForLibrarian,
+  getActiveLoansListForLibrarian,
   returnBookByLibrarian,
 } = require("../database/queries/loanQueries");
 const {
   getBlockedSeatsCount,
-  getReservableSeatsCount,
+  getMapSeatsByTimeSlot,
 } = require("../database/queries/seatQueries");
+
+const { getLibraryDateTime } = require("../utils/formatters");
+
+const { getReservationTimeSlots } = require("../utils/libraryHours");
 const {
   getUnreadLibrarianMessagesCount,
   getRecentTodayMessages,
 } = require("../database/queries/messageQueries");
 
+const { getTodayActivity } = require("../database/queries/systemLogQueries");
 const router = express.Router();
 
-/*
----------------------------------------------------------
-RESERVATION_TIME_SLOTS
+// חישוב הזמנות וזמינות לפי חלונות הפעילות של הספרייה.
+async function buildDashboardTimeSlots(libraryNow, hourlyReservationsResult) {
+  const slots = getReservationTimeSlots(libraryNow.date);
+  const currentTime = libraryNow.time.slice(0, 5);
 
-תפקיד:
-מגדיר במקום מרכזי את חלונות ההזמנה היומיים
-המוצגים בדשבורד הספרנית.
----------------------------------------------------------
-*/
-const RESERVATION_TIME_SLOTS = [
-  { startTime: "08:00", endTime: "10:00" },
-  { startTime: "10:00", endTime: "12:00" },
-  { startTime: "12:00", endTime: "14:00" },
-  { startTime: "14:00", endTime: "16:00" },
-  { startTime: "16:00", endTime: "18:00" },
-  { startTime: "18:00", endTime: "20:00" },
-];
+  return Promise.all(
+    slots.map(async (slot) => {
+      const [startTime, endTime] = slot.split(" - ");
+
+      const matchingResult = hourlyReservationsResult.find(
+        (reservationSlot) =>
+          reservationSlot.startTime === startTime &&
+          reservationSlot.endTime === endTime,
+      );
+
+      const booked = Number(matchingResult?.booked) || 0;
+
+      const status =
+        endTime <= currentTime
+          ? "ended"
+          : startTime <= currentTime
+            ? "in-progress"
+            : "upcoming";
+
+      if (status === "ended") {
+        return {
+          startTime,
+          endTime,
+          booked,
+          available: null,
+          status,
+        };
+      }
+
+      const mapResult = await getMapSeatsByTimeSlot(
+        libraryNow.date,
+        startTime,
+        endTime,
+      );
+
+      if (!mapResult.success) {
+        throw new Error("Failed to calculate seat availability");
+      }
+
+      const available = mapResult.map.filter(
+        (seat) =>
+          ["seat", "single-seat", "computer-seat"].includes(seat.type) &&
+          seat.status === "available",
+      ).length;
+
+      return {
+        startTime,
+        endTime,
+        booked,
+        available,
+        status,
+      };
+    }),
+  );
+}
 
 /*
 ---------------------------------------------------------
@@ -76,33 +123,32 @@ Route: GET /api/librarian/dashboard-stats
 */
 router.get("/dashboard-stats", requireLibrarian, async (req, res) => {
   try {
+    const libraryNow = getLibraryDateTime();
     /*
       כל השאילתות שאינן תלויות זו בזו מופעלות
       במקביל כדי לקצר את זמן טעינת הדשבורד.
       */
     const [
       todayReservations,
-      activeLoans,
       activeLoansList,
       overdueBooks,
       unreadMessages,
       blockedSeats,
-      totalReservableSeats,
       hourlyReservationsResult,
       todayReservationsActivity,
       todayMessagesActivity,
     ] = await Promise.all([
-      getTodayReservationsCount(),
-      getLoansCountByStatus("active"),
-      getTodaysLoansListForLibrarian(), // עודכן לשליפת כל ההשאלות הפעילות
-      getLoansCountByStatus("late"),
+      getTodayReservationsCount(libraryNow.date),
+      getActiveLoansListForLibrarian(),
+      getOverdueLoansCount(),
       getUnreadLibrarianMessagesCount(),
       getBlockedSeatsCount(),
-      getReservableSeatsCount(),
-      getHourlyReservationsForToday(),
-      getRecentTodayReservations(),
-      getRecentTodayMessages(),
+      getHourlyReservationsForToday(libraryNow.date),
+      getTodayActivity(libraryNow.date),
+      getRecentTodayMessages(libraryNow.date),
     ]);
+
+    const activeLoans = activeLoansList.length;
 
     /*
       ---------------------------------------------------
@@ -113,22 +159,10 @@ router.get("/dashboard-stats", requireLibrarian, async (req, res) => {
       ומחשב את מספר המקומות הפנויים בכל חלון.
       ---------------------------------------------------
       */
-    const hourlyReservations = RESERVATION_TIME_SLOTS.map((slot) => {
-      const matchingResult = hourlyReservationsResult.find(
-        (reservationSlot) =>
-          reservationSlot.startTime === slot.startTime &&
-          reservationSlot.endTime === slot.endTime,
-      );
-
-      const booked = Number(matchingResult?.booked) || 0;
-
-      return {
-        startTime: slot.startTime,
-        endTime: slot.endTime,
-        booked,
-        available: Math.max(totalReservableSeats - booked, 0),
-      };
-    });
+    const hourlyReservations = await buildDashboardTimeSlots(
+      libraryNow,
+      hourlyReservationsResult,
+    );
 
     /*
       ---------------------------------------------------
@@ -140,15 +174,15 @@ router.get("/dashboard-stats", requireLibrarian, async (req, res) => {
       ---------------------------------------------------
       */
     const todayActivity = [
-      ...todayReservationsActivity.map((reservation) => {
-        const startTime = String(reservation.startTime).slice(0, 5);
-        const endTime = String(reservation.endTime).slice(0, 5);
-        return `Seat ${reservation.seatId} reserved from ${startTime} to ${endTime} (${reservation.status})`;
-      }),
-      ...todayMessagesActivity.map(
-        (message) => `New message from ${message.senderName}`,
-      ),
-    ];
+      ...todayReservationsActivity,
+      ...todayMessagesActivity,
+    ]
+      .sort(
+        (a, b) =>
+          Number(b.eventTime) - Number(a.eventTime) ||
+          b.id.localeCompare(a.id, undefined, { numeric: true }),
+      )
+      .slice(0, 5);
 
     return res.status(200).json({
       success: true,

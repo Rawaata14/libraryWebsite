@@ -19,6 +19,7 @@ NotificationContext
 =========================================================
 */
 
+import TodayActivity from "../dashboard/TodayActivity";
 import { useContext } from "react";
 
 import { NavLink, useNavigate } from "react-router-dom";
@@ -208,22 +209,7 @@ export default function LibrarianProfileDashboard() {
           Today&apos;s Activity
         </h3>
 
-        <div className="dashboardActivityList">
-          {stats.todayActivity.length > 0 ? (
-            stats.todayActivity.map((activity, index) => (
-              <div
-                key={`${activity}-${index}`}
-                className={"dashboardActivityItem"}
-              >
-                <span aria-hidden="true">•</span>
-
-                <p>{activity}</p>
-              </div>
-            ))
-          ) : (
-            <p className="dashboardEmptyText">No activity today.</p>
-          )}
-        </div>
+        <TodayActivity activities={stats.todayActivity} />
       </section>
 
       {/*

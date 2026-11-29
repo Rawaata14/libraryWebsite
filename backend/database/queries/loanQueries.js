@@ -562,6 +562,16 @@ async function getLoansCountByStatus(status) {
   return Number(result[0]?.count) || 0;
 }
 
+// ספירת השאלות באיחור, כולל סטטוס שטרם עודכן.
+async function getOverdueLoansCount() {
+  const result = await doQuery(`
+    SELECT COUNT(*) AS count FROM loan
+    WHERE status = 'overdue'
+       OR (status = 'active' AND dueDate <= NOW())
+  `);
+  return Number(result[0]?.count) || 0;
+}
+
 /*
 ---------------------------------------------------------
 returnBookByLibrarian
@@ -662,35 +672,29 @@ async function returnBookByLibrarian(loanId) {
   }
 }
 
-/*
----------------------------------------------------------
-getTodaysLoansListForLibrarian
-
-תפקיד:
-מחזירה רשימה של ההשאלות **להיום בלבד** (מיועד לדשבורד הראשי).
----------------------------------------------------------
-*/
-async function getTodaysLoansListForLibrarian() {
+// שליפת השאלות פעילות וזמינות עותקים בחלון ההשאלה.
+async function getActiveLoansListForLibrarian() {
   const sql = `
-    SELECT 
-      l.loanId,
-      l.bookId,
-      b.title AS bookTitle,
-      b.total_quantity,
-      -- חישוב דינמי של העותקים הפנויים באותו חלון זמן עבור אותו ספר
-      (b.total_quantity - (
-        SELECT COUNT(*) 
-        FROM loan l2 
-        JOIN seat_reservation sr2 ON l2.seatReservationId = sr2.reservationId
-        WHERE l2.bookId = l.bookId 
-          AND l2.status = 'active'
-          AND sr2.reservationDate = sr.reservationDate
-          AND sr2.startTime = sr.startTime 
-          AND sr2.endTime = sr.endTime
-      )) AS remainingCopies,
+    SELECT l.loanId, l.bookId, b.title AS bookTitle, b.total_quantity,
+      CASE WHEN sr.reservationId IS NULL THEN NULL ELSE GREATEST(0,
+        b.total_quantity - (
+          SELECT COUNT(*) FROM loan l2
+          LEFT JOIN seat_reservation sr2 ON l2.seatReservationId = sr2.reservationId
+          WHERE l2.bookId = l.bookId
+            AND (l2.status = 'overdue' OR (
+              l2.status = 'active' AND (
+                l2.dueDate <= NOW() OR (
+                  sr2.reservationDate = sr.reservationDate
+                  AND sr2.startTime < sr.endTime
+                  AND sr2.endTime > sr.startTime
+                )
+              )
+            ))
+        )
+      ) END AS remainingCopies,
       DATE_FORMAT(l.loanDate, '%Y-%m-%d %H:%i') AS loanDate,
       DATE_FORMAT(l.dueDate, '%Y-%m-%d %H:%i') AS dueDate,
-      DATE_FORMAT(l.returnDate, '%Y-%m-%d %H:%i') AS returnDate,
+      DATE_FORMAT(sr.reservationDate, '%Y-%m-%d') AS reservationDate,
       TIME_FORMAT(sr.startTime, '%H:%i') AS startTime,
       TIME_FORMAT(sr.endTime, '%H:%i') AS endTime,
       u.fullName AS userName,
@@ -700,9 +704,8 @@ async function getTodaysLoansListForLibrarian() {
     JOIN book b ON l.bookId = b.bookId
     LEFT JOIN seat_reservation sr ON l.seatReservationId = sr.reservationId
     LEFT JOIN user u ON l.userId = u.userId
-    WHERE sr.reservationDate = CURDATE()
-      AND l.status = 'active'
-    ORDER BY sr.startTime DESC, l.loanDate ASC
+    WHERE l.status = 'active' AND l.dueDate > NOW()
+    ORDER BY l.dueDate ASC, l.loanId ASC
   `;
   return await doQuery(sql);
 }
@@ -770,7 +773,8 @@ module.exports = {
   getBookAvailabilityByReservation,
   getUserLoansByBook,
   getLoansCountByStatus,
+  getOverdueLoansCount,
   returnBookByLibrarian,
-  getTodaysLoansListForLibrarian,
+  getActiveLoansListForLibrarian,
   getAllLoansListForLibrarian,
 };

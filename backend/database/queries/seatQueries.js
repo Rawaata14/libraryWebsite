@@ -15,6 +15,7 @@ seatQueries.js
 */
 
 const { doQuery, withTransaction } = require("../query");
+const { addSystemLog } = require("./systemLogQueries");
 const getLibraryDateTime = require("../../utils/formatters").getLibraryDateTime;
 
 const {
@@ -478,6 +479,21 @@ async function updateSeat(seatId, seatDetails) {
           } else {
             throw new Error("Unexpected reservation relocation result.");
           }
+          const moved = relocationResult.action === "moved";
+          const changes = moved
+            ? relocationResult.movedReservations
+            : relocationResult.cancelledReservations;
+          const seats = changes
+            .map((r) =>
+              moved ? `${r.previousSeatId} → ${r.newSeatId}` : r.seatId,
+            )
+            .join(", ");
+          await addSystemLog(
+            reservation.userId,
+            moved ? "RESERVATION_MOVED" : "RESERVATION_CANCELLED",
+            `Seats ${seats} · ${reservation.reservationDate} · ${reservation.startTime.slice(0, 5)}–${reservation.endTime.slice(0, 5)} · Maintenance`,
+            connection,
+          );
         }
 
         const releasedSeatOffers = await offerReleasedSeatsAfterBlocking(
@@ -631,21 +647,17 @@ async function deleteSeat(seatId) {
   }
 }
 
-/*
----------------------------------------------------------
-getBlockedSeatsCount
-
-תפקיד:
-מחזירה את מספר הכיסאות המוגדרים כחסומים במערכת.
----------------------------------------------------------
-*/
+// ספירת מקומות ישיבה חסומים, כולל חסימה שמקורה בשולחן האב.
 async function getBlockedSeatsCount() {
   const sql = `
     SELECT COUNT(*) AS count
     FROM seat s
     LEFT JOIN seat t ON s.tableId = t.seatId
-    WHERE LOWER(s.status) = 'blocked'
-       OR LOWER(t.status) = 'blocked'
+    WHERE s.type IN ('seat', 'single-seat', 'computer-seat')
+      AND (
+        LOWER(s.status) = 'blocked'
+        OR LOWER(t.status) = 'blocked'
+      )
   `;
 
   const result = await doQuery(sql);

@@ -16,6 +16,7 @@ useLibrarianDashboard
 =========================================================
 */
 
+import TodayActivity from "../components/dashboard/TodayActivity";
 import PageShell from "../components/layout/PageShell";
 
 import useLibrarianDashboard from "../hooks/useLibrarianDashboard";
@@ -77,46 +78,63 @@ export default function LibrarianDashboardPage() {
             */}
 
             <section className="dashboard-card">
-              <h2>Today Reservations</h2>
+              <h2>Today's Reservations</h2>
 
               <div className="card-content">
-                <div className="reservations-table-container">
-                  <table className="reservations-mini-table">
-                    <caption className="visuallyHidden">
-                      Today&apos;s reservations by time slot
-                    </caption>
-
-                    <thead>
-                      <tr>
-                        <th scope="col">Time Slot</th>
-                        <th scope="col">Booked</th>
-                        <th scope="col">Available</th>
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      {stats.hourlyReservations.map((slot) => (
-                        <tr key={`${slot.startTime}-${slot.endTime}`}>
-                          <td>
-                            <span className="time-text">
-                              {slot.startTime} - {slot.endTime}
-                            </span>
-                          </td>
-
-                          <td>
-                            <span className="badge-booked">{slot.booked}</span>
-                          </td>
-
-                          <td>
-                            <span className="badge-available">
-                              {slot.available}
-                            </span>
-                          </td>
+                {stats.hourlyReservations.length > 0 ? (
+                  <div className="reservations-table-container">
+                    <table className="reservations-mini-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Time Slot</th>
+                          <th scope="col">Booked</th>
+                          <th scope="col">Available</th>
+                          <th scope="col">Status</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+
+                      <tbody>
+                        {stats.hourlyReservations.map((slot) => (
+                          <tr key={`${slot.startTime}-${slot.endTime}`}>
+                            <td>
+                              <span className="time-text">
+                                {slot.startTime} - {slot.endTime}
+                              </span>
+                            </td>
+
+                            <td>
+                              <span className="badge-booked">
+                                {slot.booked}
+                              </span>
+                            </td>
+
+                            <td>
+                              {slot.available === null ? (
+                                <span>—</span>
+                              ) : (
+                                <span className="badge-available">
+                                  {slot.available}
+                                </span>
+                              )}
+                            </td>
+
+                            <td>
+                              <span className={`slot-status ${slot.status}`}>
+                                {slot.status === "ended"
+                                  ? "Ended"
+                                  : slot.status === "in-progress"
+                                    ? "In Progress"
+                                    : "Upcoming"}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p>Library is closed today.</p>
+                )}
 
                 <p className="todayReservationsTotal">
                   Total reservations today:{" "}
@@ -143,26 +161,27 @@ export default function LibrarianDashboardPage() {
                     <thead>
                       <tr>
                         <th scope="col">Book Title</th>
+                        <th scope="col">Date</th>
                         <th scope="col">Time Slot</th>
                         <th scope="col">Available Copies</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {stats.activeLoansList &&
-                      stats.activeLoansList.length > 0 ? (
+                      {stats.activeLoansList.length > 0 ? (
                         stats.activeLoansList.map((loan) => (
                           <tr key={loan.loanId}>
-                            <td>{loan.bookTitle || loan.book?.title}</td>
+                            <td>{loan.bookTitle}</td>
+                            <td>{loan.reservationDate || "—"}</td>
                             <td>
                               <span className="time-text">
                                 {loan.startTime && loan.endTime
                                   ? `${loan.startTime} - ${loan.endTime}`
-                                  : "-"}
+                                  : "—"}
                               </span>
                             </td>
                             <td>
                               <span className="badge-available">
-                                {loan.availableCopies}
+                                {loan.availableCopies ?? "—"}
                               </span>
                             </td>
                           </tr>
@@ -173,7 +192,7 @@ export default function LibrarianDashboardPage() {
                             colSpan="4"
                             style={{ textAlign: "center", padding: "1rem" }}
                           >
-                            No active book loans for today.
+                            No active book loans.
                           </td>
                         </tr>
                       )}
@@ -230,15 +249,7 @@ export default function LibrarianDashboardPage() {
               <h2>Today&apos;s Activity</h2>
 
               <div className="card-content">
-                {stats.todayActivity.length > 0 ? (
-                  <ul className="dashboardActivityList">
-                    {stats.todayActivity.map((activity, index) => (
-                      <li key={`${activity}-${index}`}>{activity}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>No activity today.</p>
-                )}
+                <TodayActivity activities={stats.todayActivity} />
               </div>
             </section>
           </div>

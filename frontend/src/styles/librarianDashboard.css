@@ -134,3 +134,25 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Daily activity */
+.today-activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.today-activity-entry {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(159, 124, 87, 0.3);
+}
+.today-activity-entry p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.today-activity-entry time {
+  white-space: nowrap;
+  font-size: 0.85rem;
+}

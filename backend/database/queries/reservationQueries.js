@@ -15,6 +15,7 @@ reservationQueries.js
 */
 
 const { doQuery, withTransaction } = require("../query");
+const { addSystemLog } = require("./systemLogQueries");
 const { getConnection } = require("../dbSingleton");
 const {
   sendSeatReservationEmail,
@@ -353,6 +354,13 @@ async function reserveSeat(reservationDetails) {
         }
       }
 
+      await addSystemLog(
+        userId,
+        "SEAT_RESERVED",
+        `Seat ${seatId} · ${validation.reservationDate} · ${validation.startTime.slice(0, 5)}–${validation.endTime.slice(0, 5)}`,
+        connection,
+      );
+
       return {
         result,
         user: users[0],
@@ -660,6 +668,13 @@ async function reserveGroupSeats(reservationDetails) {
           throw error;
         }
       }
+
+      await addSystemLog(
+        userId,
+        "GROUP_RESERVED",
+        `Seats ${orderedSeatIds.join(", ")} · ${validation.reservationDate} · ${validation.startTime.slice(0, 5)}–${validation.endTime.slice(0, 5)}`,
+        connection,
+      );
 
       return {
         reservationIds,
@@ -1401,14 +1416,56 @@ async function offerReleasedSeatsAfterBlocking(
 
 // עדכון הזמנות שהגיעו לשעת הסיום לסטטוס completed.
 async function completeFinishedReservations() {
-  const sql = `
-    UPDATE seat_reservation
-    SET status = 'completed'
-    WHERE LOWER(status) IN ('occupied', 'confirmed', 'active')
-      AND TIMESTAMP(reservationDate, endTime) <= ?
-  `;
-
-  return await doQuery(sql, [getLibraryDateTime().sqlDateTime]);
+  return withTransaction(async (connection) => {
+    const now = getLibraryDateTime().sqlDateTime;
+    const rows = await doQuery(
+      `SELECT reservationId, userId, seatId,
+      (SELECT s.tableId FROM seat s WHERE s.seatId = seat_reservation.seatId) AS tableId,
+      DATE_FORMAT(reservationDate, '%Y-%m-%d') AS reservationDate, startTime, endTime
+      FROM seat_reservation WHERE LOWER(status) IN ('occupied', 'confirmed', 'active')
+      AND TIMESTAMP(reservationDate, endTime) <= ? ORDER BY reservationId FOR UPDATE`,
+      [now],
+      connection,
+    );
+    const result = await doQuery(
+      `UPDATE seat_reservation SET status = 'completed'
+      WHERE LOWER(status) IN ('occupied', 'confirmed', 'active')
+      AND TIMESTAMP(reservationDate, endTime) <= ?`,
+      [now],
+      connection,
+    );
+    if (result.affectedRows !== rows.length)
+      throw new Error("Completion count changed");
+    // איחוד סיום הזמנות לפי המשתמש, השולחן וחלון הזמן.
+    const groups = new Map();
+    for (const row of rows) {
+      const key =
+        row.tableId != null && row.userId != null
+          ? JSON.stringify([
+              row.userId,
+              row.tableId,
+              row.reservationDate,
+              row.startTime,
+              row.endTime,
+            ])
+          : `reservation-${row.reservationId}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    }
+    for (const group of groups.values()) {
+      const row = group[0];
+      const seats = group
+        .map((item) => Number(item.seatId))
+        .sort((a, b) => a - b);
+      await addSystemLog(
+        row.userId,
+        "RESERVATION_COMPLETED",
+        `${seats.length > 1 ? "Seats" : "Seat"} ${seats.join(", ")} · ${row.reservationDate} · ${row.startTime.slice(0, 5)}–${row.endTime.slice(0, 5)}`,
+        connection,
+      );
+    }
+    return result;
+  });
 }
 
 // שליפת כלל ההזמנות או הזמנות לתאריך מסוים עבור הספרנית.
@@ -1671,6 +1728,13 @@ async function cancelReservation(reservationId, userId) {
         reservationEndTime,
       );
 
+      await addSystemLog(
+        userId,
+        "RESERVATION_CANCELLED",
+        `Seat ${reservation.seatId} · ${reservationDate} · ${reservationStartTime.slice(0, 5)}–${reservationEndTime.slice(0, 5)}`,
+        connection,
+      );
+
       return {
         success: true,
         offer,
@@ -1896,6 +1960,13 @@ async function cancelReservationByLibrarian(
         reservationDate,
         reservationStartTime,
         reservationEndTime,
+      );
+
+      await addSystemLog(
+        userId,
+        "RESERVATION_CANCELLED",
+        `Seat ${reservation.seatId} · ${reservationDate} · ${reservationStartTime.slice(0, 5)}–${reservationEndTime.slice(0, 5)}`,
+        connection,
       );
 
       return {
@@ -2129,14 +2200,15 @@ getTodayReservationsCount
 תפקיד:
 מחזירה את סך כל הזמנות הכיסאות הפעילות להיום (שלא בוטלו).
 */
-async function getTodayReservationsCount() {
+async function getTodayReservationsCount(date = getLibraryDateTime().date) {
   const sql = `
     SELECT COUNT(*) AS count
     FROM seat_reservation
-    WHERE reservationDate = CURDATE()
-      AND LOWER(status) <> 'cancelled'
+    WHERE reservationDate = ?
+      AND LOWER(status) NOT IN ('cancelled', 'canceled')
   `;
-  const result = await doQuery(sql);
+
+  const result = await doQuery(sql, [date]);
   return Number(result[0]?.count) || 0;
 }
 
@@ -2146,21 +2218,21 @@ getHourlyReservationsForToday
 תפקיד:
 מחזירה את כמות ההזמנות המרכזת לפי חלונות זמן להיום.
 */
-async function getHourlyReservationsForToday() {
+async function getHourlyReservationsForToday(date = getLibraryDateTime().date) {
   const sql = `
     SELECT
       TIME_FORMAT(startTime, '%H:%i') AS startTime,
       TIME_FORMAT(endTime, '%H:%i') AS endTime,
       COUNT(*) AS booked
     FROM seat_reservation
-    WHERE reservationDate = CURDATE()
-      AND LOWER(status) <> 'cancelled'
+    WHERE reservationDate = ?
+      AND LOWER(status) NOT IN ('cancelled', 'canceled')
     GROUP BY startTime, endTime
     ORDER BY startTime ASC
   `;
-  return await doQuery(sql);
-}
 
+  return await doQuery(sql, [date]);
+}
 /*
 getRecentTodayReservations
 

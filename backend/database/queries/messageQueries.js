@@ -15,7 +15,7 @@ messageQueries.js
 =========================================================
 */
 
-const {doQuery} = require("../query");
+const { doQuery } = require("../query");
 
 /*
 ---------------------------------------------------------
@@ -374,16 +374,16 @@ getRecentTodayMessages
 מחזירה את ההודעות האחרונות שהתקבלו עבור הספרנית במהלך היום.
 ---------------------------------------------------------
 */
-async function getRecentTodayMessages() {
-  const sql = `
-    SELECT senderName, createdAt
-    FROM messages
-    WHERE DATE(createdAt) = CURDATE()
-      AND recipientRole = 'librarian'
-    ORDER BY createdAt DESC
-    LIMIT 5
-  `;
-  return await doQuery(sql);
+async function getRecentTodayMessages(date) {
+  const { getActivityBounds } = require("./systemLogQueries");
+  return doQuery(
+    `SELECT CONCAT('message-', messageId) AS id, 'NEW_MESSAGE' AS type,
+    CONCAT('Message from ', senderName) AS description, UNIX_TIMESTAMP(createdAt) AS eventTime
+    FROM messages WHERE recipientRole = 'librarian'
+    AND createdAt >= FROM_UNIXTIME(?) AND createdAt < FROM_UNIXTIME(?)
+    ORDER BY createdAt DESC, messageId DESC LIMIT 10`,
+    getActivityBounds(date),
+  );
 }
 
 /*
