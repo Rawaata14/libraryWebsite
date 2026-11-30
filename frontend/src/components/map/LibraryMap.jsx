@@ -198,6 +198,15 @@ export default function LibraryMap({
           <span>Occupied</span>
         </div>
 
+        {!isLibrarian && (
+          <div className="mapLegendItem">
+            <span className="mapLegendColor my-reservation" aria-hidden="true">
+              ✓
+            </span>
+            <span>My Reservation</span>
+          </div>
+        )}
+
         <div className="mapLegendItem">
           <span className="mapLegendColor blocked" aria-hidden="true" />
           <span>Blocked</span>

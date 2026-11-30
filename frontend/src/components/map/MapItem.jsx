@@ -82,7 +82,17 @@ export default function MapItem({
   isClickable = true,
 }) {
   const itemIcon = icons[item.type] || chairIcon;
-  const accessibleLabel = getItemAccessibleLabel(item);
+  // סימון חזותי בלבד להזמנה של המשתמש המחובר.
+  const isMyReservation =
+    !isLibrarian &&
+    ["seat", "seat-to-add", "single-seat", "computer-seat"].includes(
+      item.type,
+    ) &&
+    item.status === "occupied" &&
+    item.isReservedByCurrentUser === true;
+  const accessibleLabel = `${getItemAccessibleLabel(item)}${
+    isMyReservation ? ", My Reservation" : ""
+  }`;
 
   /*
   -------------------------------------------------------
@@ -145,7 +155,7 @@ export default function MapItem({
     <div
       className={`mapIconItem ${item.type} ${item.status} ${
         isSelected ? "selected" : ""
-      }`}
+      }${isMyReservation ? " my-reservation" : ""}`}
       style={{
         ...style,
         left: `${item.x}%`,
@@ -155,6 +165,11 @@ export default function MapItem({
       }}
     >
       <img src={itemIcon} alt="" aria-hidden="true" draggable={false} />
+      {isMyReservation && (
+        <span className="myReservationMark" aria-hidden="true">
+          ✓
+        </span>
+      )}
 
       <button
         type="button"

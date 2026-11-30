@@ -27,6 +27,7 @@ export const seatPropType = PropTypes.shape({
   y: PropTypes.number.isRequired,
   rotation: PropTypes.number,
   status: PropTypes.string.isRequired,
+  isReservedByCurrentUser: PropTypes.bool,
   reservable: PropTypes.bool,
   location: PropTypes.string,
 });
