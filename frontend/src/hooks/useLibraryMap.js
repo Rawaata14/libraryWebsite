@@ -17,7 +17,7 @@ Custom Hook המרכז את מצב ולוגיקת עריכת מפת הספריי
 =========================================================
 */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 import useMapDragging from "./useMapDragging";
 
@@ -49,6 +49,20 @@ export default function useLibraryMap({
   const { notify, requestConfirmation } = useFeedback();
   const [newItemType, setNewItemType] = useState("seat");
   const [newItemPlacement, setNewItemPlacement] = useState(mapZones[0].id);
+  const [selectedTableId, setSelectedTableId] = useState("");
+  const saving = useRef(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const availableTables = items
+    .filter((item) => ["table-4", "table-8"].includes(item.type))
+    .map((table) => {
+      const capacity = table.type === "table-4" ? 4 : 8;
+      const assigned = items.filter(
+        (item) =>
+          item.tableId != null && String(item.tableId) === String(table.seatId),
+      ).length;
+      return { ...table, capacity, assigned };
+    })
+    .filter((table) => table.assigned < table.capacity);
 
   // שמירת עותק גיבוי של המצב המקורי לצורך ביטול שינויים
   const [initialItems, setInitialItems] = useState([]);
@@ -107,15 +121,29 @@ export default function useLibraryMap({
   ---------------------------------------------------------
   */
   const addItem = () => {
+    if (saving.current) return;
+    const parent =
+      newItemType === "seat"
+        ? availableTables.find(
+            (table) => String(table.seatId) === selectedTableId,
+          )
+        : null;
+    if (newItemType === "seat" && !parent) {
+      notify.warning("Select a table with remaining capacity.");
+      return;
+    }
+    const location = parent?.location ?? newItemPlacement;
     const zone = mapZones.find(
-      (currentZone) => currentZone.id === newItemPlacement,
+      (currentZone) =>
+        currentZone.id ===
+        (location === "reading-nook" ? "reading-book" : location),
     );
 
     if (!zone) {
       return;
     }
 
-    const generatedId = `temp-${Date.now()}`;
+    const generatedId = `temp-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
     const availablePosition = getAvailablePositionInZone(zone, items);
 
     const newItem = {
@@ -126,10 +154,11 @@ export default function useLibraryMap({
       rotation: 0,
       status: "available",
       ownStatus: "available",
-      reservable: ["seat-to-add", "single-seat", "computer-seat"].includes(
+      reservable: ["seat", "single-seat", "computer-seat"].includes(
         newItemType,
       ),
-      location: zone.id,
+      location,
+      tableId: parent?.seatId ?? null,
     };
 
     setItems((previousItems) => [...previousItems, newItem]);
@@ -147,10 +176,17 @@ export default function useLibraryMap({
   ---------------------------------------------------------
   */
   const deleteItem = async () => {
-    if (!selectedSeatId) {
+    if (saving.current || !selectedSeatId) return;
+    if (
+      items.some(
+        (item) =>
+          item.tableId != null &&
+          String(item.tableId) === String(selectedSeatId),
+      )
+    ) {
+      notify.warning("This table has assigned chairs.");
       return;
     }
-
     if (String(selectedSeatId).startsWith("temp-")) {
       setItems((previousItems) =>
         previousItems.filter((item) => item.seatId !== selectedSeatId),
@@ -176,6 +212,9 @@ export default function useLibraryMap({
           previousItems.filter((item) => item.seatId !== selectedSeatId),
         );
 
+        setInitialItems((previous) =>
+          previous.filter((item) => item.seatId !== selectedSeatId),
+        );
         onSeatSelect(null);
         notify.success("Item deleted successfully.");
       } else {
@@ -183,7 +222,10 @@ export default function useLibraryMap({
       }
     } catch (error) {
       console.error("Error deleting map item:", error);
-      notify.error("An error occurred while deleting the item.");
+      notify.error(
+        error.response?.data?.message ||
+          "An error occurred while deleting the item.",
+      );
     }
   };
 
@@ -365,6 +407,9 @@ export default function useLibraryMap({
   ---------------------------------------------------------
   */
   const saveMap = async () => {
+    if (saving.current) return;
+    saving.current = true;
+    setIsSaving(true);
     try {
       const response = await saveLibraryMap(items);
 
@@ -376,7 +421,14 @@ export default function useLibraryMap({
       notify.success("Map saved successfully!");
 
       // לאחר שמירה מוצלחת, מעדכנים את הגיבוי כך שהמצב החדש יהפוך למצב המקורי החדש
-      setInitialItems(JSON.parse(JSON.stringify(items)));
+      const idMap = response.data.idMap || {};
+      const saved = items.map((item) => ({
+        ...item,
+        seatId: idMap[item.seatId] ?? item.seatId,
+        tableId: idMap[item.tableId] ?? item.tableId,
+      }));
+      setItems(saved);
+      setInitialItems(JSON.parse(JSON.stringify(saved)));
 
       onSeatSelect(null);
 
@@ -385,12 +437,22 @@ export default function useLibraryMap({
       }
     } catch (error) {
       console.error("Error saving library map:", error);
-      notify.error("An error occurred while saving the map. Please try again.");
+      notify.error(
+        error.response?.data?.message ||
+          "An error occurred while saving the map. Please try again.",
+      );
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
     }
   };
 
   return {
     mapRef,
+    availableTables,
+    selectedTableId,
+    setSelectedTableId,
+    isSaving,
     selectedItem,
     newItemType,
     setNewItemType,

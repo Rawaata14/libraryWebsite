@@ -20,37 +20,30 @@ const reservationQueries = require("../database/queries/reservationQueries");
 const { requireLibrarian } = require("../middleware/auth");
 
 const router = express.Router();
+const {
+  saveMap,
+  deleteEmptyItem,
+} = require("../database/queries/mapWriteQueries");
 
 // Route for saving the seat map
 router.post("/save-map", requireLibrarian, async (req, res) => {
   try {
-    console.log("Received seat map data:", req.body);
-
-    const seatsArray = req.body;
-    const results = [];
-    for (const seatDetails of seatsArray) {
-      let result;
-      if (!seatDetails.seatId) {
-        result = await seatQueries.addSeat(seatDetails);
-      } else {
-        // שמירת פרטי המקום ללא שינוי סטטוס החסימה.
-        const { status, ...mapDetails } = seatDetails;
-
-        result = await seatQueries.updateSeat(seatDetails.seatId, mapDetails);
-      }
-      results.push(result);
-    }
-    if (results.every((r) => r.success)) {
-      res.status(201).json({
-        message: "Map saved successfully",
-        data: results.map((r) => r.data),
-      });
-    } else {
-      res.status(500).json({ message: "Failed to save some seats" });
-    }
+    const idMap = await saveMap(req.body);
+    return res.status(201).json({ message: "Map saved successfully", idMap });
   } catch (error) {
-    console.error("Error in saving seat map:", error);
-    res.status(500).json({ message: "Internal server error" });
+    const code =
+      error.statusCode ||
+      (["ER_LOCK_DEADLOCK", "ER_LOCK_WAIT_TIMEOUT"].includes(error.code)
+        ? 409
+        : 500);
+    if (code === 500) console.error("Error saving map:", error);
+    return res.status(code).json({
+      message: error.statusCode
+        ? error.message
+        : code === 409
+          ? "Map changed. Please retry."
+          : "Failed to save map.",
+    });
   }
 });
 
@@ -93,16 +86,25 @@ router.get("/get-map", async (req, res) => {
 // Route for deleting a seat
 router.delete("/delete-seat/:seatId", requireLibrarian, async (req, res) => {
   try {
-    const seatId = req.params.seatId;
-    const result = await seatQueries.deleteSeat(seatId);
-    if (result.success) {
-      res.status(200).json({ message: "Seat deleted successfully" });
-    } else {
-      res.status(500).json({ message: "Failed to delete seat" });
-    }
+    await deleteEmptyItem(Number(req.params.seatId));
+    return res.status(200).json({ message: "Seat deleted successfully" });
   } catch (error) {
-    console.error("Error in deleting seat:", error);
-    res.status(500).json({ message: "Internal server error" });
+    const code =
+      error.statusCode ||
+      ([
+        "ER_ROW_IS_REFERENCED_2",
+        "ER_LOCK_DEADLOCK",
+        "ER_LOCK_WAIT_TIMEOUT",
+      ].includes(error.code)
+        ? 409
+        : 500);
+    return res.status(code).json({
+      message: error.statusCode
+        ? error.message
+        : code === 409
+          ? "This item has related records or is being updated."
+          : "Failed to delete item.",
+    });
   }
 });
 

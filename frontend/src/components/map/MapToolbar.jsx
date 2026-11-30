@@ -1,18 +1,3 @@
-/*
-  MapToolbar.jsx
-  =========================================================
-  סרגל ניהול המפה עבור הספרן.
-
-  אחריות:
-  ---------------------------------------------------------
-  ✔ בחירת סוג אובייקט להוספה (מסונכרן עם ה-Database)
-  ✔ הוספת אובייקט חדש
-  ✔ סיבוב אובייקט
-  ✔ חסימה / ביטול חסימה
-  ✔ מחיקת אובייקט
-  ✔ שמירת המפה לשרת
-  =========================================================
-*/
 import PropTypes from "prop-types";
 import { mapZonePropType } from "../../propTypes/seatPropTypes";
 
@@ -29,91 +14,111 @@ export default function MapToolbar({
   hasSelectedItem,
   cancelChanges,
   saveMap,
+  availableTables,
+  selectedTableId,
+  onChangeTable,
+  isSaving,
 }) {
+  const isChair = newItemType === "seat";
+  const selectedTable = availableTables.find(
+    (table) => String(table.seatId) === selectedTableId,
+  );
   return (
     <div className="mapToolbar">
-      {/* ======================================
-          בחירת סוג אובייקט
-      ====================================== */}
       <select
         className="mapToolbarSelect"
+        aria-label="Item type"
         value={newItemType}
+        disabled={isSaving}
         onChange={(event) => onChangeType(event.target.value)}
       >
-        {/* 💡 עודכן מ-"seat" ל-"seat-to-add" להתאמה מלאה ללוגיקת ההזמנות והאייקונים */}
-        <option value="seat-to-add">Chair</option>
+        <option value="seat">Chair</option>
         <option value="single-seat">Single Study Seat</option>
         <option value="table-4">Table 4</option>
         <option value="table-8">Table 8</option>
         <option value="computer-seat">Computer Seat</option>
         <option value="reception">Reception</option>
       </select>
-
-      {/* ======================================
-          בחירת חדר/אזור להוספה
-      ====================================== */}
-      <select
-        className="mapToolbarSelect"
-        value={newItemPlacement}
-        onChange={(event) => onChangePlacement(event.target.value)}
-      >
-        {mapZones.map((zone) => (
-          <option key={zone.id} value={zone.id}>
-            {zone.label}
-          </option>
-        ))}
-      </select>
-
-      {/* ======================================
-          כפתורי פעולות
-      ====================================== */}
+      {isChair ? (
+        <>
+          <select
+            className="mapToolbarSelect"
+            aria-label="Assign to table"
+            value={selectedTable ? selectedTableId : ""}
+            disabled={isSaving || !availableTables.length}
+            onChange={(event) => onChangeTable(event.target.value)}
+          >
+            <option value="">Select a table</option>
+            {availableTables.map((table, index) => (
+              <option key={table.seatId} value={String(table.seatId)}>
+                {String(table.seatId).startsWith("temp-")
+                  ? `New table ${index + 1}`
+                  : `Table #${table.seatId}`}{" "}
+                — {table.location} — {table.assigned}/{table.capacity} (
+                {table.capacity - table.assigned} available)
+              </option>
+            ))}
+          </select>
+          {!availableTables.length && (
+            <span role="status">
+              Cannot add a seat. All tables have reached their maximum capacity.
+            </span>
+          )}
+        </>
+      ) : (
+        <select
+          className="mapToolbarSelect"
+          aria-label="Item area"
+          value={newItemPlacement}
+          disabled={isSaving}
+          onChange={(event) => onChangePlacement(event.target.value)}
+        >
+          {mapZones.map((zone) => (
+            <option key={zone.id} value={zone.id}>
+              {zone.label}
+            </option>
+          ))}
+        </select>
+      )}
       <div className="mapToolbarButtons">
-        {/* הוספה */}
-        <button type="button" onClick={onAdd}>
+        <button
+          type="button"
+          onClick={onAdd}
+          disabled={isSaving || (isChair && !selectedTable)}
+        >
           Add
         </button>
-
-        {/* סיבוב */}
-        <button type="button" onClick={onRotate} disabled={!hasSelectedItem}>
+        <button
+          type="button"
+          onClick={onRotate}
+          disabled={isSaving || !hasSelectedItem}
+        >
           Rotate
         </button>
-
-        {/* חסימה */}
         <button
           type="button"
           onClick={onToggleBlock}
-          disabled={!hasSelectedItem}
+          disabled={isSaving || !hasSelectedItem}
         >
           Block / Unblock
         </button>
-
-        {/* מחיקה */}
-        <button type="button" onClick={onDelete} disabled={!hasSelectedItem}>
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={isSaving || !hasSelectedItem}
+        >
           Delete
         </button>
-
-        {/* ביטול שינויים */}
-        <button type="button" onClick={cancelChanges}>
+        <button type="button" onClick={cancelChanges} disabled={isSaving}>
           Cancel Changes
         </button>
-
-        {/* שמירה */}
-        <button type="button" onClick={saveMap}>
-          Save Map
+        <button type="button" onClick={saveMap} disabled={isSaving}>
+          {isSaving ? "Saving..." : "Save Map"}
         </button>
       </div>
     </div>
   );
 }
-
-/*
----------------------------------------------------------
-MapToolbar.propTypes
-
-תפקיד:
-מגדיר את נתוני סרגל ניהול המפה ואת פעולות הספרן.
----------------------------------------------------------
-*/
 MapToolbar.propTypes = {
   newItemType: PropTypes.string.isRequired,
   onChangeType: PropTypes.func.isRequired,
@@ -125,6 +130,10 @@ MapToolbar.propTypes = {
   onToggleBlock: PropTypes.func.isRequired,
   onRotate: PropTypes.func.isRequired,
   hasSelectedItem: PropTypes.bool.isRequired,
-  saveMap: PropTypes.func.isRequired,
   cancelChanges: PropTypes.func.isRequired,
+  saveMap: PropTypes.func.isRequired,
+  availableTables: PropTypes.array.isRequired,
+  selectedTableId: PropTypes.string.isRequired,
+  onChangeTable: PropTypes.func.isRequired,
+  isSaving: PropTypes.bool.isRequired,
 };

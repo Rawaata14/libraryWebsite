@@ -72,10 +72,17 @@ saveLibraryMap
 ---------------------------------------------------------
 */
 export const saveLibraryMap = async (items) => {
-  const itemsToSave = items.map((item) => ({
-    ...item,
-    seatId: String(item.seatId).startsWith("temp-") ? null : item.seatId,
-  }));
+  const itemsToSave = items.map(
+    ({ seatId, type, location, x, y, rotation, tableId }) => ({
+      seatId,
+      type,
+      location,
+      x: Number(x),
+      y: Number(y),
+      rotation: Number(rotation || 0),
+      tableId: tableId ?? null,
+    }),
+  );
 
   return axios.post(buildApiUrl("/seats/save-map"), itemsToSave, {
     headers: {

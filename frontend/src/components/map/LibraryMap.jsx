@@ -74,6 +74,10 @@ export default function LibraryMap({
 }) {
   const {
     mapRef,
+    availableTables,
+    selectedTableId,
+    setSelectedTableId,
+    isSaving,
     selectedItem,
     newItemType,
     setNewItemType,
@@ -155,6 +159,10 @@ export default function LibraryMap({
 
       {isLibrarian && (
         <MapToolbar
+          availableTables={availableTables}
+          selectedTableId={selectedTableId}
+          onChangeTable={setSelectedTableId}
+          isSaving={isSaving}
           newItemType={newItemType}
           onChangeType={setNewItemType}
           newItemPlacement={newItemPlacement}
@@ -296,6 +304,7 @@ export default function LibraryMap({
 
             const isItemClickable =
               !readOnly &&
+              !isSaving &&
               (isLibrarian ||
                 (isReservableItem &&
                   !["blocked", "held"].includes(normalizedItemStatus)));
