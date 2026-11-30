@@ -47,7 +47,7 @@ async function saveMap(items) {
       connection,
     );
     const rows = await doQuery(
-      "SELECT * FROM seat ORDER BY seatId FOR UPDATE",
+      "SELECT * FROM seat WHERE deletedAt IS NULL ORDER BY seatId FOR UPDATE",
       [],
       connection,
     );
@@ -110,27 +110,4 @@ async function saveMap(items) {
   });
 }
 
-// Interim guard: do not orphan children while permanent removal is not implemented.
-async function deleteEmptyItem(seatId) {
-  if (!validId(seatId)) fail("Invalid seat ID.");
-  return withTransaction(async (connection) => {
-    await doQuery(
-      "SELECT seatId FROM seat WHERE type IN ('table-4','table-8') ORDER BY seatId FOR UPDATE",
-      [],
-      connection,
-    );
-    const rows = await doQuery(
-      "SELECT seatId, tableId FROM seat ORDER BY seatId FOR UPDATE",
-      [],
-      connection,
-    );
-    if (!rows.some((r) => r.seatId === seatId)) fail("Seat not found.", 404);
-    if (rows.some((r) => r.tableId === seatId))
-      fail(
-        "This table has assigned chairs. Permanent table removal is not yet available.",
-        409,
-      );
-    await doQuery("DELETE FROM seat WHERE seatId=?", [seatId], connection);
-  });
-}
-module.exports = { saveMap, deleteEmptyItem };
+module.exports = { saveMap };

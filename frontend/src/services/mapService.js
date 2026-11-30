@@ -26,8 +26,9 @@ deleteMapItem
 מוחקת מהשרת פריט מפה קיים לפי מזהה המושב.
 ---------------------------------------------------------
 */
-export const deleteMapItem = async (seatId) => {
+export const deleteMapItem = async (seatId, token) => {
   return axios.delete(buildApiUrl(`/seats/delete-seat/${seatId}`), {
+    data: { token },
     withCredentials: true,
   });
 };
@@ -91,3 +92,9 @@ export const saveLibraryMap = async (items) => {
     withCredentials: true,
   });
 };
+
+// Fetch the current removal impact for confirmation.
+export const getRemovalPreview = (seatId) =>
+  axios.get(buildApiUrl(`/seats/removal-preview/${seatId}`), {
+    withCredentials: true,
+  });

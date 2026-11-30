@@ -23,6 +23,7 @@ import useMapDragging from "./useMapDragging";
 
 import {
   deleteMapItem,
+  getRemovalPreview,
   updateSeatStatus,
   saveLibraryMap,
   getAffectedReservations,
@@ -66,6 +67,11 @@ export default function useLibraryMap({
 
   // שמירת עותק גיבוי של המצב המקורי לצורך ביטול שינויים
   const [initialItems, setInitialItems] = useState([]);
+  const [removalPreview, setRemovalPreview] = useState(null);
+  const [removalResult, setRemovalResult] = useState(null);
+  const [removalLoading, setRemovalLoading] = useState(false);
+  const [removalError, setRemovalError] = useState("");
+  const removalBusy = useRef(false);
   const [blockingPreview, setBlockingPreview] = useState(null);
   const [blockingLoading, setBlockingLoading] = useState(false);
   const [blockingError, setBlockingError] = useState("");
@@ -177,57 +183,95 @@ export default function useLibraryMap({
   */
   const deleteItem = async () => {
     if (saving.current || !selectedSeatId) return;
-    if (
-      items.some(
-        (item) =>
-          item.tableId != null &&
-          String(item.tableId) === String(selectedSeatId),
-      )
-    ) {
-      notify.warning("This table has assigned chairs.");
-      return;
-    }
     if (String(selectedSeatId).startsWith("temp-")) {
       setItems((previousItems) =>
-        previousItems.filter((item) => item.seatId !== selectedSeatId),
+        previousItems.filter(
+          (item) =>
+            String(item.seatId) !== String(selectedSeatId) &&
+            String(item.tableId) !== String(selectedSeatId),
+        ),
       );
 
       onSeatSelect(null);
       return;
     }
 
-    const userConfirmed = await requestConfirmation(
-      "Permanently delete this item from the database?",
-    );
-
-    if (!userConfirmed) {
-      return;
-    }
-
+    if (removalBusy.current) return;
+    removalBusy.current = true;
+    setRemovalLoading(true);
+    setRemovalError("");
     try {
-      const response = await deleteMapItem(selectedSeatId);
-
-      if (response.status === 200 || response.status === 204) {
-        setItems((previousItems) =>
-          previousItems.filter((item) => item.seatId !== selectedSeatId),
-        );
-
-        setInitialItems((previous) =>
-          previous.filter((item) => item.seatId !== selectedSeatId),
-        );
-        onSeatSelect(null);
-        notify.success("Item deleted successfully.");
-      } else {
-        notify.error("Failed to delete the item.");
+      const [previewResponse, affectedResponse] = await Promise.all([
+        getRemovalPreview(selectedSeatId),
+        getAffectedReservations(selectedSeatId),
+      ]);
+      const preview = previewResponse.data;
+      const reservations = affectedResponse.data.reservations;
+      if (
+        !preview.success ||
+        !Array.isArray(reservations) ||
+        reservations.length !== preview.count
+      ) {
+        throw new Error("Removal details changed. Please try again.");
       }
+      setRemovalPreview({
+        ...preview,
+        reservations,
+        seatId: selectedSeatId,
+        type: selectedItem?.type ?? "seat",
+        location: selectedItem?.location,
+      });
     } catch (error) {
-      console.error("Error deleting map item:", error);
       notify.error(
         error.response?.data?.message ||
-          "An error occurred while deleting the item.",
+          error.message ||
+          "Could not check affected reservations.",
       );
+    } finally {
+      removalBusy.current = false;
+      setRemovalLoading(false);
     }
   };
+
+  // Confirm the exact removal preview and display the server result.
+  const confirmRemoval = async () => {
+    if (!removalPreview || removalBusy.current || saving.current) return;
+    removalBusy.current = true;
+    setRemovalLoading(true);
+    setRemovalError("");
+    const { seatId, token, children } = removalPreview;
+    try {
+      const response = await deleteMapItem(seatId, token);
+      const keep = (item) =>
+        String(item.seatId) !== String(seatId) &&
+        String(item.tableId) !== String(seatId);
+      setItems((previous) => previous.filter(keep));
+      setInitialItems((previous) => previous.filter(keep));
+      onSeatSelect(null);
+      setRemovalPreview(null);
+      setRemovalResult({ ...response.data, deletedCount: children + 1 });
+    } catch (error) {
+      if (error.response?.status === 409) {
+        setRemovalPreview(null);
+        notify.error(
+          "Removal details changed. Please open the confirmation again.",
+        );
+      } else
+        setRemovalError(
+          error.response?.data?.message || "Failed to delete item.",
+        );
+    } finally {
+      removalBusy.current = false;
+      setRemovalLoading(false);
+    }
+  };
+  const cancelRemoval = () => {
+    if (!removalBusy.current) {
+      setRemovalPreview(null);
+      setRemovalError("");
+    }
+  };
+  const closeRemovalResult = () => setRemovalResult(null);
 
   // מעדכנת את סטטוס המקום לאחר אישור השרת.
   const applySeatStatus = async (seatId, newStatus) => {
@@ -462,6 +506,13 @@ export default function useLibraryMap({
     setDraggingItemId,
     addItem,
     deleteItem,
+    removalPreview,
+    removalResult,
+    removalLoading,
+    removalError,
+    confirmRemoval,
+    cancelRemoval,
+    closeRemovalResult,
     toggleBlockItem,
     blockingPreview,
     blockingLoading,

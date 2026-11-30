@@ -961,3 +961,11 @@ seatWaitingListExplanation
     flex-wrap: wrap;
   }
 }
+
+/* Removal dialogs share the existing blocking dialog design. */
+.seatRemovalDialog .removalImpactDetails {
+  margin-top: 16px;
+}
+.seatRemovalDialog .MuiAlert-root + .MuiAlert-root {
+  margin-top: 16px;
+}

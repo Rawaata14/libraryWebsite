@@ -20,10 +20,7 @@ const reservationQueries = require("../database/queries/reservationQueries");
 const { requireLibrarian } = require("../middleware/auth");
 
 const router = express.Router();
-const {
-  saveMap,
-  deleteEmptyItem,
-} = require("../database/queries/mapWriteQueries");
+const { saveMap } = require("../database/queries/mapWriteQueries");
 
 // Route for saving the seat map
 router.post("/save-map", requireLibrarian, async (req, res) => {
@@ -83,11 +80,40 @@ router.get("/get-map", async (req, res) => {
   }
 });
 
+// Preview removal before the librarian confirms.
+router.get("/removal-preview/:seatId", requireLibrarian, async (req, res) => {
+  try {
+    const id = Number(req.params.seatId);
+    if (!Number.isSafeInteger(id) || id <= 0)
+      return res.status(400).json({ message: "Invalid seat ID" });
+    return res.json({
+      success: true,
+      ...(await seatQueries.getRemovalPreview(id)),
+    });
+  } catch (error) {
+    return res
+      .status(409)
+      .json({ message: "Unable to preview removal. Refresh the map." });
+  }
+});
 // Route for deleting a seat
 router.delete("/delete-seat/:seatId", requireLibrarian, async (req, res) => {
   try {
-    await deleteEmptyItem(Number(req.params.seatId));
-    return res.status(200).json({ message: "Seat deleted successfully" });
+    const result = await seatQueries.deleteSeat(
+      Number(req.params.seatId),
+      req.body?.token,
+    );
+    if (!result.success)
+      return res
+        .status(result.conflict ? 409 : 400)
+        .json({ message: result.message });
+    return res.status(200).json({
+      message: "Seat deleted successfully",
+      movedCount: result.movedReservations.length,
+      cancelledCount: result.cancelledReservations.length,
+      generalizedCount: result.requeuedOffers.length,
+      cancelledBookCount: result.cancelledBookEntries.length,
+    });
   } catch (error) {
     const code =
       error.statusCode ||

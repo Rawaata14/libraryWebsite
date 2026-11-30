@@ -812,8 +812,8 @@ async function getAvailableAlternativeSeats(reservation, connection = null) {
     WHERE s.tableId = ?
       AND s.seatId <> ?
       AND s.type = 'seat'
-      AND s.status = 'available'
-      AND t.status = 'available'
+      AND s.status = 'available' AND s.deletedAt IS NULL
+      AND t.status = 'available' AND t.deletedAt IS NULL
       AND NOT EXISTS (
         SELECT 1
         FROM seat_reservation sr
@@ -871,7 +871,7 @@ async function getAlternativeTables(reservation, groupSize, connection = null) {
     WHERE t.seatId <> originalTable.seatId
       AND t.type = originalTable.type
       AND t.type IN ('table-4', 'table-8')
-      AND t.status = 'available'
+      AND t.status = 'available' AND t.deletedAt IS NULL
     ORDER BY
       CASE
         WHEN t.location = originalTable.location THEN 0
@@ -921,8 +921,8 @@ async function getAlternativeIndividualSeats(
       AND (? IS NULL OR s.tableId IS NULL OR s.tableId <> ?)
       AND s.type = ?
       AND s.type IN ('seat', 'single-seat', 'computer-seat')
-      AND s.status = 'available'
-      AND (s.tableId IS NULL OR t.status = 'available')
+      AND s.status = 'available' AND s.deletedAt IS NULL
+      AND (s.tableId IS NULL OR (t.status = 'available' AND t.deletedAt IS NULL))
       AND NOT EXISTS (
         SELECT 1
         FROM seat_reservation sr

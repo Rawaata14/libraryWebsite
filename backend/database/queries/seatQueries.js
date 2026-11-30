@@ -128,6 +128,7 @@ async function getMapSeatsByTimeSlot(
 
             FROM seat s
             LEFT JOIN seat t ON s.tableId = t.seatId
+            WHERE s.deletedAt IS NULL
     `;
 
     const mapSeats = await doQuery(getMapSQL, [
@@ -163,6 +164,7 @@ async function getMapSeatsByTimeSlot(
 async function notifyAffectedReservations(
   movedReservations,
   cancelledReservations,
+  removal = false,
 ) {
   const groups = new Map();
 
@@ -215,9 +217,9 @@ async function notifyAffectedReservations(
       const message = isCancelled
         ? `Your reservation for ${date}, ${startTime}–${endTime}, ` +
           `for seat(s) ${previousSeats} has been cancelled due to ` +
-          `maintenance or a technical issue. No suitable alternative was available.`
+          `${removal ? "permanent removal of the seat" : "maintenance or a technical issue"}. No suitable alternative was available.`
         : `Your reservation for ${date}, ${startTime}–${endTime}, ` +
-          `has been updated due to maintenance or a technical issue. ` +
+          `has been updated due to ${removal ? "permanent removal of the seat" : "maintenance or a technical issue"}. ` +
           `Seat(s) ${previousSeats} have been replaced with seat(s) ${newSeats}. ` +
           `Your reservation date and time remain unchanged.`;
 
@@ -262,7 +264,12 @@ updateSeat
 מעדכנת את פרטי הכיסא הקיים (מיקום, סטטוס, זוית, קואורדינטות וסוג).
 ---------------------------------------------------------
 */
-async function updateSeat(seatId, seatDetails) {
+async function updateSeat(
+  seatId,
+  seatDetails,
+  removal = false,
+  expectedPreview = null,
+) {
   try {
     const isBlockingRequest =
       String(seatDetails.status).toLowerCase() === "blocked";
@@ -335,13 +342,13 @@ async function updateSeat(seatId, seatDetails) {
       }
 
       const [existingSeats] = await connection.query(
-        `SELECT seatId, location, status, rotation, x, y, type, tableId
+        `SELECT seatId, location, status, rotation, x, y, type, tableId, deletedAt
    FROM seat
    WHERE seatId = ?
    FOR UPDATE`,
         [seatId],
       );
-      if (existingSeats.length === 0) {
+      if (existingSeats.length === 0 || existingSeats[0].deletedAt != null) {
         return {
           success: false,
           message: "Seat not found",
@@ -389,6 +396,15 @@ async function updateSeat(seatId, seatDetails) {
         throw error;
       }
 
+      if (removal) {
+        const current = await getRemovalPreview(seatId, connection);
+        if (!expectedPreview || current.token !== expectedPreview) {
+          throw Object.assign(
+            new Error("Removal details changed. Please confirm again."),
+            { conflict: true },
+          );
+        }
+      }
       // 2. עדכון פרטי הכיסא
       const updateSeatSQL = `
           UPDATE seat
@@ -417,6 +433,7 @@ async function updateSeat(seatId, seatDetails) {
       const requeuedOffers = [];
       const movedReservations = [];
       const cancelledReservations = [];
+      const cancelledBookEntries = [];
 
       const wasBlocked = isBlockingRequest;
       if (wasBlocked) {
@@ -428,7 +445,7 @@ async function updateSeat(seatId, seatDetails) {
             `SELECT seatId
        FROM seat
        WHERE tableId = ?
-         AND type = 'seat'
+         AND type = 'seat' AND deletedAt IS NULL
        ORDER BY seatId
        FOR UPDATE`,
             [seatId],
@@ -438,13 +455,21 @@ async function updateSeat(seatId, seatDetails) {
         }
 
         const now = getLibraryDateTime().sqlDateTime;
+        if (removal) {
+          // Exclude every removed item from all availability checks before relocation.
+          const ids = [...new Set([seatId, ...blockedSeatIds])];
+          for (const id of ids) {
+            await connection.query(
+              "UPDATE seat SET deletedAt = ?, status = 'blocked' WHERE seatId = ?",
+              [now, id],
+            );
+          }
+        }
 
         for (const blockedSeatId of blockedSeatIds) {
-          const entries = await requeueActiveSeatOffers(
-            blockedSeatId,
-            now,
-            connection,
-          );
+          const entries = removal
+            ? await generalizeRemovedSeatWaiting(blockedSeatId, now, connection)
+            : await requeueActiveSeatOffers(blockedSeatId, now, connection);
 
           requeuedOffers.push(...entries);
         }
@@ -491,11 +516,24 @@ async function updateSeat(seatId, seatDetails) {
           await addSystemLog(
             reservation.userId,
             moved ? "RESERVATION_MOVED" : "RESERVATION_CANCELLED",
-            `Seats ${seats} · ${reservation.reservationDate} · ${reservation.startTime.slice(0, 5)}–${reservation.endTime.slice(0, 5)} · Maintenance`,
+            `Seats ${seats} · ${reservation.reservationDate} · ${reservation.startTime.slice(0, 5)}–${reservation.endTime.slice(0, 5)} · ${removal ? "Removal" : "Maintenance"}`,
             connection,
           );
         }
 
+        if (removal) {
+          for (const reservation of cancelledReservations) {
+            const [entries] = await connection.query(
+              `SELECT queueBookId, bookId, userId FROM waiting_list_book WHERE seatReservationId = ? AND status IN ('waiting','offered') FOR UPDATE`,
+              [reservation.reservationId],
+            );
+            cancelledBookEntries.push(...entries);
+            await connection.query(
+              `UPDATE waiting_list_book SET status = 'cancelled', cancelledAt = CURRENT_TIMESTAMP WHERE seatReservationId = ? AND status IN ('waiting','offered')`,
+              [reservation.reservationId],
+            );
+          }
+        }
         const releasedSeatOffers = await offerReleasedSeatsAfterBlocking(
           movedReservations,
           cancelledReservations,
@@ -503,6 +541,33 @@ async function updateSeat(seatId, seatDetails) {
         );
 
         offers.push(...releasedSeatOffers);
+        if (removal && requeuedOffers.length) {
+          const [available] = await connection.query(
+            "SELECT s.seatId FROM seat s LEFT JOIN seat t ON t.seatId=s.tableId WHERE s.deletedAt IS NULL AND s.status='available' AND s.type IN ('seat','single-seat','computer-seat') AND (s.tableId IS NULL OR (t.deletedAt IS NULL AND t.status='available')) ORDER BY s.seatId",
+          );
+          const slots = new Map(
+            requeuedOffers.map((entry) => [
+              [
+                entry.requestedDate,
+                entry.requestedStartTime,
+                entry.requestedEndTime,
+              ].join("|"),
+              entry,
+            ]),
+          );
+          for (const slot of slots.values()) {
+            for (const seat of available) {
+              const offer = await createSeatOfferInTransaction(
+                connection,
+                seat.seatId,
+                slot.requestedDate,
+                slot.requestedStartTime,
+                slot.requestedEndTime,
+              );
+              if (offer) offers.push(offer);
+            }
+          }
+        }
       }
 
       const wasUnblocked =
@@ -566,6 +631,7 @@ async function updateSeat(seatId, seatDetails) {
         data: result,
         offers,
         requeuedOffers,
+        cancelledBookEntries,
         movedReservations,
         cancelledReservations,
       };
@@ -578,12 +644,19 @@ async function updateSeat(seatId, seatDetails) {
     await notifyAffectedReservations(
       transactionResult.movedReservations,
       transactionResult.cancelledReservations,
+      removal,
     );
 
     // התראה למשתמשים שהוחזרו לתור לאחר חסימת מקום.
     for (const entry of transactionResult.requeuedOffers) {
       try {
-        await notifyRequeuedSeatOffer(entry);
+        if (removal)
+          await addNotification(
+            entry.userId,
+            "Your requested seat was removed. Your waiting request is now general and retains its original waiting time.",
+            "seat_waiting_requeued",
+          );
+        else await notifyRequeuedSeatOffer(entry);
       } catch (notificationError) {
         console.error(
           "Failed to notify requeued seat offer:",
@@ -592,6 +665,32 @@ async function updateSeat(seatId, seatDetails) {
       }
     }
 
+    // Notify cancelled book waiters and offer available books without returning loans.
+    if (removal) {
+      for (const entry of transactionResult.cancelledBookEntries) {
+        try {
+          await addNotification(
+            entry.userId,
+            "Your book waiting request was cancelled because your seat reservation was cancelled.",
+            "book_waiting_cancelled",
+          );
+        } catch (error) {
+          console.error("Book waiting notification failed:", error);
+        }
+      }
+      const {
+        offerNextBook,
+      } = require("../../services/bookWaitingListService");
+      for (const bookId of new Set(
+        transactionResult.cancelledBookEntries.map((entry) => entry.bookId),
+      )) {
+        try {
+          await offerNextBook(bookId);
+        } catch (error) {
+          console.error("Book offer failed:", error);
+        }
+      }
+    }
     // 5. שליחת התראות ומיילים לאחר COMMIT
     for (const offer of transactionResult.offers) {
       try {
@@ -610,6 +709,7 @@ async function updateSeat(seatId, seatDetails) {
       movedReservations: transactionResult.movedReservations,
       cancelledReservations: transactionResult.cancelledReservations,
       requeuedOffers: transactionResult.requeuedOffers,
+      cancelledBookEntries: transactionResult.cancelledBookEntries,
     };
   } catch (error) {
     console.error("Error in updating seat:", error);
@@ -636,15 +736,75 @@ deleteSeat
 מוחקת כיסא מהמערכת על פי מזהה הכיסא.
 ---------------------------------------------------------
 */
-async function deleteSeat(seatId) {
-  try {
-    const deleteSeatSQL = "DELETE FROM seat WHERE seatId = ?";
-    const result = await doQuery(deleteSeatSQL, [seatId]);
-    return { success: true, data: result };
-  } catch (error) {
-    console.error("Error in deleting seat:", error);
-    return { success: false, message: "Failed to delete seat" };
+// Preserve queue timestamps while removing the specific-seat restriction.
+async function generalizeRemovedSeatWaiting(seatId, now, connection) {
+  const [entries] = await connection.query(
+    `SELECT queueSeatId, userId, DATE_FORMAT(requestedDate, '%Y-%m-%d') AS requestedDate, TIME_FORMAT(requestedStartTime, '%H:%i:%s') AS requestedStartTime, TIME_FORMAT(requestedEndTime, '%H:%i:%s') AS requestedEndTime FROM waiting_list_seat WHERE seatId = ? AND status IN ('waiting','offered') AND TIMESTAMP(requestedDate, requestedStartTime) > ? FOR UPDATE`,
+    [seatId, now],
+  );
+  for (const entry of entries)
+    await connection.query(
+      `UPDATE waiting_list_seat SET seatId = NULL, status = 'waiting', offeredAt = NULL, offerExpiresAt = NULL WHERE queueSeatId = ?`,
+      [entry.queueSeatId],
+    );
+  return entries;
+}
+
+// Preview the exact affected records; the same fingerprint is checked under transaction locks.
+async function getRemovalPreview(seatId, connection = null) {
+  const lock = connection ? " FOR UPDATE" : "";
+  const items = await doQuery(
+    `SELECT seatId, tableId, type FROM seat WHERE deletedAt IS NULL AND (seatId = ? OR tableId = ?) ORDER BY seatId${lock}`,
+    [seatId, seatId],
+    connection,
+  );
+  if (!items.some((item) => Number(item.seatId) === seatId))
+    throw new Error("Seat not found");
+  const reservations = await getAffectedSeatReservations(seatId, connection);
+  const groups = new Map();
+  for (const reservation of reservations) {
+    const related = await getRelatedSeatReservations(reservation, connection);
+    groups.set(
+      related
+        .map((r) => r.reservationId)
+        .sort((a, b) => a - b)
+        .join(","),
+      related,
+    );
   }
+  const ids = items.map((item) => item.seatId);
+  const waiting = await doQuery(
+    `SELECT queueSeatId, userId, seatId, status FROM waiting_list_seat WHERE seatId IN (?) AND status IN ('waiting','offered') AND TIMESTAMP(requestedDate, requestedStartTime) > ? ORDER BY queueSeatId${lock}`,
+    [ids, getLibraryDateTime().sqlDateTime],
+    connection,
+  );
+  const reservationIds = [
+    ...new Set([...groups.values()].flat().map((r) => r.reservationId)),
+  ].sort((a, b) => a - b);
+  const books = reservationIds.length
+    ? await doQuery(
+        `SELECT queueBookId, seatReservationId, status FROM waiting_list_book WHERE seatReservationId IN (?) AND status IN ('waiting','offered') ORDER BY queueBookId${lock}`,
+        [reservationIds],
+        connection,
+      )
+    : [];
+  const token = require("crypto")
+    .createHash("sha256")
+    .update(
+      JSON.stringify([items, reservations, reservationIds, waiting, books]),
+    )
+    .digest("hex");
+  return {
+    token,
+    count: groups.size,
+    children: items.length - 1,
+    waitingCount: waiting.length,
+    bookWaitingCount: books.length,
+  };
+}
+
+async function deleteSeat(seatId, token) {
+  return updateSeat(seatId, { status: "blocked" }, true, token);
 }
 
 // ספירת מקומות ישיבה חסומים, כולל חסימה שמקורה בשולחן האב.
@@ -653,7 +813,7 @@ async function getBlockedSeatsCount() {
     SELECT COUNT(*) AS count
     FROM seat s
     LEFT JOIN seat t ON s.tableId = t.seatId
-    WHERE s.type IN ('seat', 'single-seat', 'computer-seat')
+    WHERE s.deletedAt IS NULL AND s.type IN ('seat', 'single-seat', 'computer-seat')
       AND (
         LOWER(s.status) = 'blocked'
         OR LOWER(t.status) = 'blocked'
@@ -677,7 +837,7 @@ async function getReservableSeatsCount() {
     SELECT COUNT(*) AS count
     FROM seat s
     LEFT JOIN seat t ON s.tableId = t.seatId
-    WHERE LOWER(s.status) <> 'blocked'
+    WHERE s.deletedAt IS NULL AND LOWER(s.status) <> 'blocked'
       AND (s.tableId IS NULL OR LOWER(t.status) <> 'blocked')
       AND s.type IN (
         'seat',
@@ -701,6 +861,7 @@ module.exports = {
   getMapSeatsByTimeSlot,
   updateSeat,
   deleteSeat,
+  getRemovalPreview,
   getBlockedSeatsCount,
   getReservableSeatsCount,
 };

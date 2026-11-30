@@ -56,7 +56,7 @@ async function getSeat(seatId) {
 
     FROM seat
 
-    WHERE seatId = ?
+    WHERE seatId = ? AND deletedAt IS NULL
 
     LIMIT 1
   `;
@@ -81,7 +81,7 @@ async function getSeatForUpdate(seatId, connection) {
   }
 
   const initialSeats = await doQuery(
-    "SELECT tableId FROM seat WHERE seatId = ?",
+    "SELECT tableId FROM seat WHERE seatId = ? AND deletedAt IS NULL",
     [seatId],
     connection,
   );
@@ -98,7 +98,7 @@ async function getSeatForUpdate(seatId, connection) {
     const tables = await doQuery(
       `SELECT seatId, type, status
        FROM seat
-       WHERE seatId = ?
+       WHERE seatId = ? AND deletedAt IS NULL
        FOR UPDATE`,
       [tableId],
       connection,
@@ -113,7 +113,7 @@ async function getSeatForUpdate(seatId, connection) {
   const seats = await doQuery(
     `SELECT seatId, tableId, type, status
      FROM seat
-     WHERE seatId = ?
+     WHERE seatId = ? AND deletedAt IS NULL
      LIMIT 1
      FOR UPDATE`,
     [seatId],

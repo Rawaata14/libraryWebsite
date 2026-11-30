@@ -87,6 +87,13 @@ export default function LibraryMap({
     setDraggingItemId,
     addItem,
     deleteItem,
+    removalPreview,
+    removalResult,
+    removalLoading,
+    removalError,
+    confirmRemoval,
+    cancelRemoval,
+    closeRemovalResult,
     toggleBlockItem,
     blockingPreview,
     blockingLoading,
@@ -368,6 +375,212 @@ export default function LibraryMap({
       )}
       {isLibrarian && (
         <>
+          <Dialog
+            open={Boolean(removalPreview)}
+            onClose={cancelRemoval}
+            disableEscapeKeyDown={removalLoading}
+            fullWidth
+            maxWidth="sm"
+            className="seatBlockingDialog seatRemovalDialog"
+            aria-labelledby="seat-removal-title"
+          >
+            <DialogTitle id="seat-removal-title">Confirm Deletion</DialogTitle>
+
+            <DialogContent dividers>
+              {removalPreview && (
+                <>
+                  <div className="blockingSeatDetails">
+                    <strong>
+                      {removalPreview.type.startsWith("table")
+                        ? "Table"
+                        : "Seat"}{" "}
+                      #{removalPreview.seatId}
+                    </strong>
+
+                    <span>{removalPreview.location}</span>
+                  </div>
+
+                  <div className="blockingStatistics">
+                    <div>
+                      <strong>{removalPreview.reservations.length}</strong>
+                      <span>Affected Reservations</span>
+                    </div>
+
+                    <div>
+                      <strong>
+                        {
+                          removalPreview.reservations.filter(
+                            (reservation) =>
+                              reservation.hasAlternativeSeat ||
+                              reservation.hasAlternativeTable,
+                          ).length
+                        }
+                      </strong>
+                      <span>Alternatives Found</span>
+                    </div>
+
+                    <div>
+                      <strong>
+                        {
+                          removalPreview.reservations.filter(
+                            (reservation) =>
+                              !reservation.hasAlternativeSeat &&
+                              !reservation.hasAlternativeTable,
+                          ).length
+                        }
+                      </strong>
+                      <span>No Alternative Found</span>
+                    </div>
+                  </div>
+
+                  {removalPreview.reservations.length === 0 ? (
+                    <Alert severity="success">
+                      No active or future reservations will be affected.
+                    </Alert>
+                  ) : (
+                    <div className="blockingReservationsList">
+                      {removalPreview.reservations.map((reservation) => {
+                        const hasAlternative =
+                          reservation.hasAlternativeSeat ||
+                          reservation.hasAlternativeTable;
+
+                        return (
+                          <div
+                            key={reservation.reservationId}
+                            className="blockingReservationCard"
+                          >
+                            <div className="blockingReservationHeader">
+                              <strong>
+                                Reservation #{reservation.reservationId}
+                              </strong>
+
+                              <span>
+                                {reservation.groupSize > 1
+                                  ? `Group · ${reservation.groupSize} seats`
+                                  : "Individual"}
+                              </span>
+                            </div>
+
+                            <p>
+                              {reservation.reservationDate}
+                              {" | "}
+                              {reservation.startTime.slice(0, 5)}
+                              {" – "}
+                              {reservation.endTime.slice(0, 5)}
+                            </p>
+
+                            <p>
+                              User #{reservation.userId}
+                              {" | "}
+                              Seat #{reservation.seatId}
+                            </p>
+
+                            <Alert
+                              severity={hasAlternative ? "success" : "warning"}
+                            >
+                              {reservation.hasAlternativeSeat
+                                ? `Potential alternative seat: #${reservation.alternativeSeats[0].seatId}`
+                                : reservation.hasAlternativeTable
+                                  ? `Potential alternative table: #${reservation.alternativeTables[0].tableId}`
+                                  : "No suitable alternative found. Reservation may be cancelled."}
+                            </Alert>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="blockingResultDetails removalImpactDetails">
+                    <div>
+                      <span>Assigned chairs to delete</span>
+                      <strong>{removalPreview.children}</strong>
+                    </div>
+                    <div>
+                      <span>Seat waiting requests affected</span>
+                      <strong>{removalPreview.waitingCount}</strong>
+                    </div>
+                    <div>
+                      <span>Book waiting requests potentially affected</span>
+                      <strong>{removalPreview.bookWaitingCount}</strong>
+                    </div>
+                  </div>
+                  <Alert severity="warning" className="blockingInformation">
+                    The selected item and its assigned chairs will be removed
+                    from the library map. Historical records and active book
+                    loans will be preserved.
+                  </Alert>
+                  <Alert severity="info" className="blockingInformation">
+                    Availability will be rechecked before deletion. Reservations
+                    may be moved or cancelled. The system will attempt to notify
+                    affected users.
+                  </Alert>
+                </>
+              )}
+
+              {removalError && <Alert severity="error">{removalError}</Alert>}
+            </DialogContent>
+
+            <DialogActions>
+              <Button onClick={cancelRemoval} disabled={removalLoading}>
+                Cancel
+              </Button>
+
+              <Button
+                variant="contained"
+                color="error"
+                onClick={confirmRemoval}
+                disabled={removalLoading}
+              >
+                {removalLoading ? "Deleting..." : "Confirm Deletion"}
+              </Button>
+            </DialogActions>
+          </Dialog>
+
+          <Dialog
+            open={Boolean(removalResult)}
+            onClose={closeRemovalResult}
+            fullWidth
+            maxWidth="sm"
+            className="seatBlockingDialog seatRemovalDialog"
+            aria-labelledby="seat-removal-result-title"
+          >
+            <DialogTitle id="seat-removal-result-title">
+              Deletion Completed
+            </DialogTitle>
+            <DialogContent dividers>
+              <Alert severity="success">
+                The selected item has been successfully deleted.
+              </Alert>
+              <div className="blockingResultDetails">
+                {[
+                  ["Deleted items", removalResult?.deletedCount],
+                  ["Moved seat reservations", removalResult?.movedCount],
+                  [
+                    "Cancelled seat reservations",
+                    removalResult?.cancelledCount,
+                  ],
+                  [
+                    "Entries moved to general waiting list",
+                    removalResult?.generalizedCount,
+                  ],
+                  [
+                    "Cancelled book waiting list entries",
+                    removalResult?.cancelledBookCount,
+                  ],
+                ].map(([label, count]) => (
+                  <div key={label}>
+                    <span>{label}</span>
+                    <strong>{count ?? "—"}</strong>
+                  </div>
+                ))}
+              </div>
+            </DialogContent>
+            <DialogActions>
+              <Button variant="contained" onClick={closeRemovalResult}>
+                Done
+              </Button>
+            </DialogActions>
+          </Dialog>
           <Dialog
             open={Boolean(blockingPreview)}
             onClose={cancelBlocking}
