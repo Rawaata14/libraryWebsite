@@ -156,3 +156,53 @@
   white-space: nowrap;
   font-size: 0.85rem;
 }
+
+/* Dashboard error message */
+.dashboardErrorMessage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 18px;
+  margin: 16px 0;
+  background-color: #422321;
+  border: 1px solid #b96960;
+  border-left: 4px solid #e58b80;
+  border-radius: 10px;
+  color: #ffe2dd;
+}
+
+.dashboardErrorMessage p {
+  margin: 0;
+  color: #ffe2dd;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.dashboardErrorMessage button {
+  padding: 8px 18px;
+  background-color: #934b39;
+  color: #ffffff;
+  border: 1px solid #b96960;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.dashboardErrorMessage button:hover:not(:disabled) {
+  background-color: #ad5c48;
+}
+
+.dashboardErrorMessage button:focus-visible {
+  outline: 2px solid #ffe2dd;
+  outline-offset: 3px;
+}
+
+.dashboardErrorMessage button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

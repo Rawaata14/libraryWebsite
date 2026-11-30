@@ -1,22 +1,8 @@
-/*
-=========================================================
-useLibrarianDashboard.js
-
-תיאור הקובץ:
-Custom Hook משותף לטעינת נתוני דשבורד הספרנית.
-
-ה-Hook משמש את:
-- דף הדשבורד הראשי.
-- דשבורד הספרנית בפרופיל.
-- הסרגל האנכי של הספרנית.
-
-כך כל התצוגות מקבלות נתונים מאותו Endpoint.
-=========================================================
-*/
-
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getLibrarianDashboardStats } from "../services/dashboardService";
+
+const REFRESH_INTERVAL = 15000;
 
 const initialStats = {
   activeLoans: 0,
@@ -29,15 +15,6 @@ const initialStats = {
   todayActivity: [],
 };
 
-/*
----------------------------------------------------------
-normalizeHourlyReservations
-
-תפקיד:
-מוודאת שכל ערכי חלונות הזמן שמתקבלים מהשרת
-נשמרים במבנה ובסוגי נתונים אחידים.
----------------------------------------------------------
-*/
 const normalizeHourlyReservations = (hourlyReservations) => {
   if (!Array.isArray(hourlyReservations)) {
     return [];
@@ -52,36 +29,30 @@ const normalizeHourlyReservations = (hourlyReservations) => {
   }));
 };
 
-/*
----------------------------------------------------------
-useLibrarianDashboard
-
-תפקיד:
-טוען ומחזיר את נתוני דשבורד הספרנית
-ממקור הנתונים המשותף.
----------------------------------------------------------
-*/
-export default function useLibrarianDashboard() {
+export default function useLibrarianDashboard({ autoRefresh = false } = {}) {
   const [stats, setStats] = useState(initialStats);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const mounted = useRef(false);
+  const fetching = useRef(false);
   const [errorMessage, setErrorMessage] = useState("");
 
-  /*
-  -------------------------------------------------------
-  fetchDashboardStats
-
-  תפקיד:
-  מבקש מהשרת את נתוני הדשבורד ומעדכן
-  את ה-State המקומי.
-  -------------------------------------------------------
-  */
   const fetchDashboardStats = useCallback(async () => {
+    if (!mounted.current || fetching.current) return;
+    fetching.current = true;
+    setIsRefreshing(true);
     try {
-      setIsLoading(true);
-      setErrorMessage("");
-
       const response = await getLibrarianDashboardStats();
-      const receivedStats = response.data?.stats || {};
+      if (!mounted.current) return;
+      const receivedStats = response.data?.stats;
+      if (
+        !receivedStats ||
+        typeof receivedStats !== "object" ||
+        Array.isArray(receivedStats)
+      ) {
+        throw new Error("Invalid dashboard response.");
+      }
 
       const rawActiveLoans = Array.isArray(receivedStats.activeLoansList)
         ? receivedStats.activeLoansList
@@ -113,7 +84,10 @@ export default function useLibrarianDashboard() {
             )
           : [],
       });
+      setHasLoaded(true);
+      setErrorMessage("");
     } catch (error) {
+      if (!mounted.current) return;
       console.error("Error loading librarian dashboard:", error);
 
       setErrorMessage(
@@ -121,25 +95,54 @@ export default function useLibrarianDashboard() {
           "Failed to load librarian dashboard data.",
       );
     } finally {
-      setIsLoading(false);
+      fetching.current = false;
+      if (mounted.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
     }
   }, []);
 
-  /*
-  -------------------------------------------------------
-  טעינת נתוני הספרנית
-
-  תפקיד:
-  מפעילה את טעינת הנתונים כאשר ה-Hook עולה.
-  -------------------------------------------------------
-  */
+  // מרענן בלשונית פעילה ומנקה את הטיימר ביציאה.
   useEffect(() => {
+    mounted.current = true;
     fetchDashboardStats();
-  }, [fetchDashboardStats]);
+    let intervalId = null;
+    const stopPolling = () => {
+      if (intervalId !== null) clearInterval(intervalId);
+      intervalId = null;
+    };
+    const startPolling = () => {
+      stopPolling();
+      if (!document.hidden) {
+        intervalId = setInterval(() => {
+          if (!document.hidden) fetchDashboardStats();
+        }, REFRESH_INTERVAL);
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.hidden) stopPolling();
+      else {
+        fetchDashboardStats();
+        startPolling();
+      }
+    };
+    if (autoRefresh) {
+      startPolling();
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+    }
+    return () => {
+      mounted.current = false;
+      stopPolling();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [autoRefresh, fetchDashboardStats]);
 
   return {
     stats,
     isLoading,
+    isRefreshing,
+    hasLoaded,
     errorMessage,
     fetchDashboardStats,
   };

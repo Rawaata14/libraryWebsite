@@ -47,6 +47,9 @@ users-management.css
 }
 
 .usersTableWrapper {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
 }
 
@@ -57,7 +60,7 @@ users-management.css
 
 .usersTable th,
 .usersTable td {
-  padding: 14px;
+  padding: 10px;
   text-align: left;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
@@ -66,10 +69,20 @@ users-management.css
   color: #ffb74d;
 }
 
+.usersTable th:last-child,
+.usersTable td:last-child {
+  min-width: 80px;
+  padding: 10px 8px;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .userStatus {
   padding: 5px 10px;
   border-radius: 999px;
-  font-weight: 800;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .statusActive {
@@ -84,10 +97,18 @@ users-management.css
 
 .blockUserButton,
 .activateUserButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  min-height: 32px;
+  box-sizing: border-box;
   border: none;
-  border-radius: 10px;
-  padding: 8px 14px;
-  font-weight: 800;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 

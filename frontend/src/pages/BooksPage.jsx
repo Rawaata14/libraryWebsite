@@ -1,3 +1,4 @@
+import { useFeedback } from "../context/FeedbackContext";
 /*
 =========================================================
 BooksPage.jsx
@@ -36,6 +37,7 @@ BooksPage
 ---------------------------------------------------------
 */
 export default function BooksPage() {
+  const { notify, requestConfirmation } = useFeedback();
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
   const isLibrarian = user?.role === "librarian";
@@ -139,7 +141,7 @@ export default function BooksPage() {
   ---------------------------------------------------------
   */
   const handleDelete = async (book) => {
-    const confirmed = window.confirm(
+    const confirmed = await requestConfirmation(
       `Are you sure you want to delete "${book.title}"?`,
     );
 
@@ -158,13 +160,13 @@ export default function BooksPage() {
         ),
       );
 
-      window.alert(result.message || "Book deleted successfully.");
+      notify.success(result.message || "Book deleted successfully.");
     } catch (error) {
       console.error("Error deleting book:", error);
 
       const serverMessage = error.response?.data?.message;
 
-      window.alert(
+      notify.error(
         serverMessage || "An error occurred while deleting the book.",
       );
     } finally {
@@ -229,7 +231,7 @@ export default function BooksPage() {
 
       setEditingBook(null);
 
-      window.alert(result.message || "Book updated successfully.");
+      notify.success(result.message || "Book updated successfully.");
     } catch (error) {
       /*
         השגיאה נזרקת מחדש כדי ש-BookEditModal

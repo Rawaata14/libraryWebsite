@@ -27,16 +27,19 @@ export function getUserDashboardStats() {
   });
 }
 
-/*
----------------------------------------------------------
-getLibrarianDashboardStats
+let dashboardRequest = null;
 
-תפקיד:
-טוענת את נתוני הדשבורד של הספרן המחובר.
----------------------------------------------------------
-*/
+// משתפת בקשה פעילה בין רכיבי הדשבורד.
 export function getLibrarianDashboardStats() {
-  return axios.get(buildApiUrl("/api/librarian/dashboard-stats"), {
-    withCredentials: true,
-  });
+  if (!dashboardRequest) {
+    dashboardRequest = axios
+      .get(buildApiUrl("/api/librarian/dashboard-stats"), {
+        withCredentials: true,
+        timeout: 10000,
+      })
+      .finally(() => {
+        dashboardRequest = null;
+      });
+  }
+  return dashboardRequest;
 }

@@ -1,3 +1,4 @@
+import { useFeedback } from "../context/FeedbackContext";
 /*
 =========================================================
 UsersManagementPage.jsx
@@ -31,6 +32,7 @@ UsersManagementPage
 ---------------------------------------------------------
 */
 export default function UsersManagementPage() {
+  const { notify, requestConfirmation } = useFeedback();
   const [users, setUsers] = useState([]);
   const [searchText, setSearchText] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
@@ -66,20 +68,38 @@ handleStatusChange
 ---------------------------------------------------------
 */
   const handleStatusChange = async (email, status) => {
+    const isActivation = status === "active";
+
+    const confirmed = await requestConfirmation(
+      isActivation
+        ? "Are you sure you want to unblock this user?"
+        : "Are you sure you want to block this user?",
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
     try {
       const response = await updateUserStatus(email, status);
 
       if (response.data.success) {
+        notify.success(
+          isActivation
+            ? "User unblocked successfully."
+            : "User blocked successfully.",
+        );
+
         await fetchUsers();
         return;
       }
 
-      window.alert(response.data.message || "Failed to update user status");
+      notify.error(response.data.message || "Failed to update user status.");
     } catch (error) {
       console.error("Update user status error:", error);
 
-      window.alert(
-        error.response?.data?.message || "Failed to update user status",
+      notify.error(
+        error.response?.data?.message || "Failed to update user status.",
       );
     }
   };

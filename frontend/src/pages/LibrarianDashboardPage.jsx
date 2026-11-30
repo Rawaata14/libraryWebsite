@@ -33,8 +33,14 @@ LibrarianDashboardPage
 ---------------------------------------------------------
 */
 export default function LibrarianDashboardPage() {
-  const { stats, isLoading, errorMessage, fetchDashboardStats } =
-    useLibrarianDashboard();
+  const {
+    stats,
+    isLoading,
+    isRefreshing,
+    hasLoaded,
+    errorMessage,
+    fetchDashboardStats,
+  } = useLibrarianDashboard({ autoRefresh: true });
 
   return (
     <PageShell hideSidebar={false}>
@@ -49,17 +55,21 @@ export default function LibrarianDashboardPage() {
             type="button"
             className="dashboardRefreshButton"
             onClick={fetchDashboardStats}
-            disabled={isLoading}
+            disabled={isRefreshing}
           >
-            {isLoading ? "Refreshing..." : "Refresh Data"}
+            {isRefreshing ? "Refreshing..." : "Refresh Data"}
           </button>
         </header>
 
         {errorMessage && (
-          <div className="errorMessage" role="alert">
+          <div className="dashboardErrorMessage" role="alert">
             <p>{errorMessage}</p>
 
-            <button type="button" onClick={fetchDashboardStats}>
+            <button
+              type="button"
+              onClick={fetchDashboardStats}
+              disabled={isRefreshing}
+            >
               Try Again
             </button>
           </div>
@@ -69,7 +79,7 @@ export default function LibrarianDashboardPage() {
           <p className="dashboardLoadingMessage" role="status">
             Loading dashboard data...
           </p>
-        ) : (
+        ) : !hasLoaded ? null : (
           <div className="librarianDashboardContainer">
             {/*
             ===============================================

@@ -21,11 +21,9 @@ NotificationContext
 
 import TodayActivity from "../dashboard/TodayActivity";
 import { useContext } from "react";
-
 import { NavLink, useNavigate } from "react-router-dom";
-
 import { NotificationContext } from "../../context/NotificationContext";
-
+import "../../styles/librarianDashboard.css";
 import useLibrarianDashboard from "../../hooks/useLibrarianDashboard";
 
 /*
@@ -42,8 +40,14 @@ export default function LibrarianProfileDashboard() {
 
   const { unreadCount } = useContext(NotificationContext);
 
-  const { stats, isLoading, errorMessage, fetchDashboardStats } =
-    useLibrarianDashboard();
+  const {
+    stats,
+    isLoading,
+    isRefreshing,
+    hasLoaded,
+    errorMessage,
+    fetchDashboardStats,
+  } = useLibrarianDashboard({ autoRefresh: true });
 
   /*
   ---------------------------------------------------------
@@ -65,15 +69,19 @@ export default function LibrarianProfileDashboard() {
   מצב שגיאה
   ---------------------------------------------------------
   */
-  if (errorMessage) {
+  if (errorMessage && !hasLoaded) {
     return (
       <div className="profileSection">
         <h2>Librarian Dashboard</h2>
 
-        <div className="errorMessage" role="alert">
+        <div className="dashboardErrorMessage" role="alert">
           <p>{errorMessage}</p>
 
-          <button type="button" onClick={fetchDashboardStats}>
+          <button
+            type="button"
+            onClick={fetchDashboardStats}
+            disabled={isRefreshing}
+          >
             Try Again
           </button>
         </div>
@@ -90,10 +98,17 @@ export default function LibrarianProfileDashboard() {
           type="button"
           className={"profileDashboardRefreshButton"}
           onClick={fetchDashboardStats}
+          disabled={isRefreshing}
         >
-          Refresh Data
+          {isRefreshing ? "Refreshing..." : "Refresh Data"}
         </button>
       </div>
+
+      {errorMessage && (
+        <div className="dashboardErrorMessage" role="alert">
+          <p>{errorMessage}</p>
+        </div>
+      )}
 
       {/*
       ===================================================

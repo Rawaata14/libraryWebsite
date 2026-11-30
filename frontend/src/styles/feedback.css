@@ -1,0 +1,100 @@
+/* Shared action feedback, independent of server notifications. */
+.appFeedbackStack {
+  position: fixed;
+  top: 90px;
+  right: 20px;
+  z-index: 10000;
+  width: min(390px, calc(100vw - 40px));
+  display: grid;
+  gap: 10px;
+  max-height: calc(100dvh - 110px);
+  overflow-y: auto;
+  pointer-events: none;
+}
+.appFeedbackToast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  box-shadow: 0 5px 20px #0005;
+  overflow-wrap: anywhere;
+}
+.appFeedback-success {
+  background: #203c2b;
+  color: #d4f5df;
+}
+.appFeedback-error {
+  background: #482421;
+  color: #ffe2dd;
+}
+.appFeedback-warning {
+  background: #49371e;
+  color: #f9e5bd;
+}
+.appFeedbackToast p {
+  margin: 5px 0 0;
+  color: inherit;
+}
+.appFeedbackToast button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: 24px;
+  cursor: pointer;
+  padding: 0 5px;
+}
+.appFeedbackDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  box-sizing: border-box;
+  padding: 24px;
+  background: #251913;
+  color: #f1dfd1;
+  border: 1px solid #79513d;
+  border-radius: 16px;
+  box-shadow: 0 12px 40px #0008;
+}
+.appFeedbackDialog::backdrop {
+  background: #0009;
+}
+.appFeedbackDialog h2 {
+  margin: 0 0 16px;
+  font-size: 21px;
+  color: inherit;
+}
+.appFeedbackDialog p {
+  margin: 0 0 24px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.appFeedbackActions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.appFeedbackActions button {
+  padding: 10px 18px;
+  border: 1px solid #96725c;
+  border-radius: 8px;
+  background: transparent;
+  color: #f1dfd1;
+  cursor: pointer;
+  font: inherit;
+}
+.appFeedbackActions button:last-child {
+  background: #984a3d;
+  color: white;
+}
+.appFeedbackActions button:focus-visible,
+.appFeedbackToast button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}

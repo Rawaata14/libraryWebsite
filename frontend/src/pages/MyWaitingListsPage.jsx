@@ -1,3 +1,4 @@
+import { useFeedback } from "../context/FeedbackContext";
 /*
 =========================================================
 MyWaitingListsPage.jsx
@@ -51,6 +52,7 @@ MyWaitingListsPage
 ---------------------------------------------------------
 */
 export default function MyWaitingListsPage() {
+  const { requestConfirmation } = useFeedback();
   const [bookWaitingLists, setBookWaitingLists] = useState([]);
 
   const [seatWaitingLists, setSeatWaitingLists] = useState([]);
@@ -145,7 +147,7 @@ export default function MyWaitingListsPage() {
       return;
     }
 
-    const shouldCancel = window.confirm(
+    const shouldCancel = await requestConfirmation(
       type === "book"
         ? "Leave this book waiting list?"
         : "Leave this seat waiting list?",

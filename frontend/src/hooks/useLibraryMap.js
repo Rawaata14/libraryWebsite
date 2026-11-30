@@ -1,3 +1,4 @@
+import { useFeedback } from "../context/FeedbackContext";
 /*
 =========================================================
 useLibraryMap.js
@@ -45,6 +46,7 @@ export default function useLibraryMap({
   onSeatSelect,
   fetchLatestSeats,
 }) {
+  const { notify, requestConfirmation } = useFeedback();
   const [newItemType, setNewItemType] = useState("seat");
   const [newItemPlacement, setNewItemPlacement] = useState(mapZones[0].id);
 
@@ -86,9 +88,9 @@ export default function useLibraryMap({
   השינויים הלא שמורים.
   ---------------------------------------------------------
   */
-  const cancelChanges = () => {
-    const userConfirmed = window.confirm(
-      "האם את בטוחה שברצונך לבטל את כל השינויים שלא נשמרו?",
+  const cancelChanges = async () => {
+    const userConfirmed = await requestConfirmation(
+      "Discard all unsaved map changes?",
     );
 
     if (!userConfirmed) {
@@ -158,8 +160,8 @@ export default function useLibraryMap({
       return;
     }
 
-    const userConfirmed = window.confirm(
-      "האם את בטוחה שברצונך למחוק פריט זה לצמיתות מבסיס הנתונים?",
+    const userConfirmed = await requestConfirmation(
+      "Permanently delete this item from the database?",
     );
 
     if (!userConfirmed) {
@@ -175,13 +177,13 @@ export default function useLibraryMap({
         );
 
         onSeatSelect(null);
-        window.alert("הפריט נמחק בהצלחה!");
+        notify.success("Item deleted successfully.");
       } else {
-        window.alert("מחיקת הפריט נכשלה בשרת.");
+        notify.error("Failed to delete the item.");
       }
     } catch (error) {
       console.error("Error deleting map item:", error);
-      window.alert("אירעה שגיאה בזמן מחיקת הפריט.");
+      notify.error("An error occurred while deleting the item.");
     }
   };
 
@@ -217,7 +219,7 @@ export default function useLibraryMap({
     }
 
     if (String(selectedSeatId).startsWith("temp-")) {
-      window.alert("Please save the seat before changing its status.");
+      notify.warning("Please save the seat before changing its status.");
       return;
     }
 
@@ -367,11 +369,11 @@ export default function useLibraryMap({
       const response = await saveLibraryMap(items);
 
       if (response.status !== 200 && response.status !== 201) {
-        window.alert("Failed to save map. Please try again.");
+        notify.error("Failed to save map. Please try again.");
         return;
       }
 
-      window.alert("Map saved successfully!");
+      notify.success("Map saved successfully!");
 
       // לאחר שמירה מוצלחת, מעדכנים את הגיבוי כך שהמצב החדש יהפוך למצב המקורי החדש
       setInitialItems(JSON.parse(JSON.stringify(items)));
@@ -383,7 +385,7 @@ export default function useLibraryMap({
       }
     } catch (error) {
       console.error("Error saving library map:", error);
-      window.alert("An error occurred while saving the map. Please try again.");
+      notify.error("An error occurred while saving the map. Please try again.");
     }
   };
 

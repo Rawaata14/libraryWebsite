@@ -15,6 +15,8 @@ main.jsx
 
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { FeedbackProvider } from "./context/FeedbackContext";
+import "./styles/feedback.css";
 import App from "./App/app";
 
 /*
@@ -75,7 +77,9 @@ ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <AuthProvider>
       <NotificationProvider>
-        <App />
+        <FeedbackProvider>
+          <App />
+        </FeedbackProvider>
       </NotificationProvider>
     </AuthProvider>
   </React.StrictMode>,

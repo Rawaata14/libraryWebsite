@@ -1,3 +1,4 @@
+import { useFeedback } from "../context/FeedbackContext";
 /*
 =========================================================
 useMyReservations.js
@@ -28,6 +29,7 @@ import {
 import { getLibraryDateTimeKey } from "../utils/libraryDateTime";
 
 export default function useMyReservations() {
+  const { requestConfirmation } = useFeedback();
   const [reservations, setReservations] = useState([]);
   const [selectedFilter, setSelectedFilter] = useState("upcoming");
 
@@ -108,7 +110,7 @@ export default function useMyReservations() {
       return;
     }
 
-    const userConfirmed = window.confirm(
+    const userConfirmed = await requestConfirmation(
       "Are you sure you want to cancel this reservation?",
     );
 

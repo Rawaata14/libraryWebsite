@@ -684,12 +684,15 @@ handleReservationChange
       );
       setCompletedAction("waitingList");
     } catch (reservationError) {
-      console.error(
-        isBookAvailable
-          ? "Error reserving book:"
-          : "Error joining book waiting list:",
-        reservationError,
-      );
+      // Expected business conflicts are displayed to the user.
+      if (reservationError.response?.status !== 409) {
+        console.error(
+          isBookAvailable
+            ? "Error reserving book:"
+            : "Error joining book waiting list:",
+          reservationError,
+        );
+      }
 
       setError(
         getRequestErrorMessage(

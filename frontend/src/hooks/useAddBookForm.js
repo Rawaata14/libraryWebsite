@@ -1,3 +1,4 @@
+import { useFeedback } from "../context/FeedbackContext";
 /*
 =========================================================
 useAddBookForm.js
@@ -46,6 +47,7 @@ useAddBookForm
 ---------------------------------------------------------
 */
 export default function useAddBookForm() {
+  const { notify } = useFeedback();
   const [formData, setFormData] = useState(initialBookForm);
 
   const [selectedFile, setSelectedFile] = useState(null);
@@ -124,17 +126,17 @@ export default function useAddBookForm() {
     const publishYear = Number.parseInt(formData.publishYear, 10);
 
     if (formData.quantity < 1) {
-      window.alert("Quantity must be at least 1");
+      notify.warning("Quantity must be at least 1");
       return;
     }
 
     if (Number.isNaN(publishYear)) {
-      window.alert("Publish year must be a valid number");
+      notify.warning("Publish year must be a valid number");
       return;
     }
 
     if (!selectedFile) {
-      window.alert("Please select a book cover image");
+      notify.warning("Please select a book cover image");
       return;
     }
 
@@ -154,7 +156,7 @@ export default function useAddBookForm() {
 
       const response = await addBook(bookData);
 
-      window.alert(response.data.message || "Book added successfully!");
+      notify.success(response.data.message || "Book added successfully!");
 
       if (response.status === 200 || response.status === 201) {
         resetForm();
@@ -162,7 +164,7 @@ export default function useAddBookForm() {
     } catch (error) {
       console.error("Error adding book:", error);
 
-      window.alert(
+      notify.error(
         error.response?.data?.message ||
           "An error occurred while adding the book.",
       );

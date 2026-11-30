@@ -1,3 +1,4 @@
+import { useFeedback } from "../context/FeedbackContext";
 /*
 =========================================================
 ManageWaitingListsPage.jsx
@@ -118,6 +119,7 @@ ManageWaitingListsPage
 ---------------------------------------------------------
 */
 export default function ManageWaitingListsPage() {
+  const { notify, requestConfirmation } = useFeedback();
   const [bookWaitingLists, setBookWaitingLists] = useState([]);
 
   const [seatWaitingLists, setSeatWaitingLists] = useState([]);
@@ -264,8 +266,8 @@ export default function ManageWaitingListsPage() {
   const [cancellingId, setCancellingId] = useState(null);
 
   const handleCancelEntry = async (type, waitingId) => {
-    const confirmed = window.confirm(
-      "האם את בטוחה שברצונך לבטל את רשומת ההמתנה הזו?",
+    const confirmed = await requestConfirmation(
+      "Cancel this waiting-list entry?",
     );
     if (!confirmed) return;
 
@@ -279,7 +281,7 @@ export default function ManageWaitingListsPage() {
       }
     } catch (error) {
       console.error("Failed to cancel waiting entry:", error);
-      alert(getErrorMessage(error, "Failed to cancel waiting entry."));
+      notify.error(getErrorMessage(error, "Failed to cancel waiting entry."));
     } finally {
       setCancellingId(null);
     }
